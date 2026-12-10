@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { 
   CheckCircle2, AlertTriangle, Volume2, ZoomIn, ZoomOut, 
   RotateCw, Plus, Minus, ChevronLeft, ChevronRight,
-  BookOpen, Sparkles, Check, HelpCircle, FileDown, Edit2
+  BookOpen, Sparkles, Check, HelpCircle, FileDown, Edit2, Bot
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { StudentSubmission, MarkedQuestion, Exam } from '../types/exam';
@@ -35,6 +35,7 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
   const [activeAudioQuestionId, setActiveAudioQuestionId] = useState<string | null>(null);
   const [isEditingStudentInfo, setIsEditingStudentInfo] = useState(false);
   const [pdfToast, setPdfToast] = useState(false);
+  const [showAgentTrace, setShowAgentTrace] = useState(false);
 
   // Recalculate totals strictly in code (guaranteed 100% precision)
   const computeTotals = (questions: MarkedQuestion[]) => {
@@ -414,6 +415,54 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
 
         {/* Right Column: Question-by-Question Marking Cards */}
         <div className="lg:col-span-7 space-y-4">
+          {/* Agent Review: what the marking agent checked, changed and flagged */}
+          {submission.agentTrace && submission.agentTrace.length > 0 && (
+            <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2">
+                  <Bot className="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="text-xs font-bold text-indigo-900 uppercase tracking-wider">
+                      Agent Review
+                    </div>
+                    <p className="text-sm text-indigo-950 mt-0.5">
+                      {submission.agentSummary || 'The agent reviewed its first-pass marks.'}
+                    </p>
+                    <p className="text-[11px] text-indigo-700 mt-1">
+                      {submission.markedQuestions.filter((q) => q.agentAction === 'changed').length} changed ·{' '}
+                      {submission.markedQuestions.filter((q) => q.agentAction === 'flagged').length} flagged for you ·{' '}
+                      {submission.agentTrace.length} steps
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowAgentTrace((v) => !v)}
+                  className="text-xs font-bold text-indigo-700 hover:text-indigo-900 whitespace-nowrap cursor-pointer"
+                >
+                  {showAgentTrace ? 'Hide steps' : 'Show steps'}
+                </button>
+              </div>
+
+              {showAgentTrace && (
+                <ol className="mt-3 space-y-1.5 border-t border-indigo-200 pt-3">
+                  {submission.agentTrace.map((s) => (
+                    <li key={s.step} className="text-xs text-indigo-950 flex gap-2">
+                      <span className="font-mono text-indigo-500 w-5 shrink-0 text-right">{s.step}.</span>
+                      <span>
+                        <span className="font-bold">
+                          {s.kind.replace(/_/g, ' ')}
+                          {s.questionNumber !== undefined ? ` · Q${s.questionNumber}` : ''}
+                        </span>
+                        {' — '}
+                        {s.detail}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          )}
+
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
               Question Breakdown & Teacher Override
@@ -505,6 +554,25 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
                   <div className="mt-2.5 p-2 bg-amber-100/70 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-start gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
                     <span><strong>Review Note:</strong> {q.flagReason}</span>
+                  </div>
+                )}
+
+                {/* What the agent decided for this answer */}
+                {q.agentAction && q.agentAction !== 'flagged' && q.agentNote && (
+                  <div className={`mt-2.5 p-2 rounded-lg text-xs flex items-start gap-1.5 border ${
+                    q.agentAction === 'changed'
+                      ? 'bg-indigo-50 border-indigo-200 text-indigo-950'
+                      : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }`}>
+                    <Bot className="w-3.5 h-3.5 shrink-0 mt-0.5 text-indigo-600" />
+                    <span>
+                      <strong>
+                        {q.agentAction === 'changed'
+                          ? `Agent changed ${q.firstPassMarks ?? '?'} → ${q.originalAiMarks}:`
+                          : 'Agent checked:'}
+                      </strong>{' '}
+                      {q.agentNote}
+                    </span>
                   </div>
                 )}
 

@@ -1,0 +1,611 @@
+/**
+ * Saxe marking agent.
+ *
+ * 1. First pass: read the whole answer sheet and draft a mark for every question.
+ * 2. Review loop: the model reviews its own draft and chooses its next step for each
+ *    uncertain answer, using tools: re-read the handwriting, check the working against
+ *    the partial-credit rules, then confirm a mark or flag the answer for the teacher.
+ * 3. Guardrails in code: marks are clamped to each question's maximum, totals are summed
+ *    in code, illegible answers can only be flagged, and anything the agent left
+ *    undecided is handled by a fixed rule.
+ *
+ * Nothing here is final: the teacher reviews and approves every mark in the app.
+ */
+import { Type } from '@google/genai';
+import type { AgentAction, AgentStep } from '../src/types/exam';
+
+/** Calls the model. Receives generateContent params without `model`; returns the SDK response. */
+export type GenerateFn = (params: any) => Promise<any>;
+
+export interface SchemeQuestion {
+  id?: string;
+  number: number;
+  questionText: string;
+  questionType?: string;
+  correctAnswer: string;
+  maxMarks: number;
+  acceptableVariations?: string[];
+  partialCreditCriteria?: string;
+}
+
+export interface MarkingScheme {
+  title?: string;
+  subject?: string;
+  gradeClass?: string;
+  questions: SchemeQuestion[];
+}
+
+type Confidence = 'high' | 'medium' | 'low';
+
+export interface AgentQuestion {
+  questionId: string;
+  questionNumber: number;
+  questionText: string;
+  correctAnswer: string;
+  transcribedAnswer: string;
+  marksAwarded: number;
+  /** The agent's final suggested mark; the app compares the teacher's mark against it. */
+  originalAiMarks: number;
+  /** The mark from the first pass, before the agent's review. */
+  firstPassMarks: number;
+  maxMarks: number;
+  confidence: Confidence;
+  flagReason: string;
+  feedback: string;
+  isOverriddenByTeacher: false;
+  agentAction: AgentAction;
+  agentNote: string;
+}
+
+export interface AgentResult {
+  detectedStudentName: string;
+  detectedStudentId: string;
+  overallImpression: string;
+  markedQuestions: AgentQuestion[];
+  agentTrace: AgentStep[];
+  agentSummary: string;
+}
+
+export interface RunMarkingAgentOptions {
+  generate: GenerateFn;
+  imageBase64: string;
+  mimeType: string;
+  scheme: MarkingScheme;
+  /** Most model turns in the review loop. */
+  maxTurns?: number;
+  /** Most tool calls in the review loop. */
+  maxToolCalls?: number;
+  log?: (message: string) => void;
+}
+
+const BLANK_ANSWER = '[No response provided / Blank]';
+const ILLEGIBLE = '[Illegible / Unreadable]';
+
+// ---------------------------------------------------------------------------
+// Prompts
+// ---------------------------------------------------------------------------
+
+const FIRST_PASS_PROMPT = `You are Saxe, a fair, highly attentive, and pedagogical AI exam marker assisting teachers.
+Your role is to carefully inspect handwritten student examination/quiz papers and evaluate them against the teacher's official marking scheme.
+
+IMPORTANT PRINCIPLES:
+1. Handwriting recognition: Transcribe what the student wrote for each question as faithfully as possible, including lines of working.
+2. Unclear handwriting: NEVER guess unreadable handwriting. If text is blurry, illegible, or torn, transcribe it as "${ILLEGIBLE}", award 0 or minimal marks, set confidence to "low", and note in flagReason: "Handwriting is illegible, please review manually".
+3. Partial credit: If a student shows correct intermediate mathematical steps or a partially correct scientific definition/concept, award partial marks strictly up to the question maxMarks.
+4. Constructive feedback: For any lost marks (or to praise full marks), provide a short, 1-2 sentence explanation clarifying what was missing or why credit was given, written in clear, encouraging, student-friendly English.
+5. Student identification: Detect student name and ID if written on the paper header. If absent, use "Student".
+6. Confidence: use "high" only when you read the answer clearly AND the mark is clear-cut. Use "medium" when either is uncertain.
+7. Marking format: Adhere strictly to the requested JSON schema.
+8. Language: All transcription notes, impressions, and feedback MUST be in English.`;
+
+const REVIEW_PROMPT = `You are Saxe's marking agent. You already drafted marks for one student's handwritten answer sheet.
+Before the teacher sees the draft, review it and decide what to do with each answer that needs attention.
+
+Your tools:
+- reread_answer: look at the student's handwriting for one question again, carefully. Use it when the transcription may be wrong (unclear digits, crossed-out work, low or medium confidence).
+- check_working: compare the student's answer step by step with the model answer and the partial-credit rules. Use it for partial marks, maths working, or an answer that uses a different method.
+- confirm_mark: record your final mark and feedback for a question (keep the draft mark or change it). Always give a short reason.
+- flag_for_teacher: hand a question to the teacher instead of deciding. Use it when the handwriting stays unreadable, or when you cannot be sure the mark is fair.
+- finish: end the review with a one-sentence summary for the teacher.
+
+Rules:
+- Every question under "Needs attention" must end with confirm_mark or flag_for_teacher.
+- Never guess unreadable handwriting. If a re-read is still illegible, flag it.
+- Never award more than a question's maximum marks.
+- Feedback is for the student: 1-2 encouraging sentences in English.
+- Be efficient: call several tools in one turn when they are independent. Do not re-check answers that are clearly fine.`;
+
+const REREAD_PROMPT = `You are re-reading ONE answer on a student's handwritten answer sheet.
+Look only at the answer to the requested question. Transcribe exactly what the student wrote, including every line of working, crossed-out text (mark it as ~~struck~~), units and symbols.
+Do not correct the student's mistakes. Never guess: write "${ILLEGIBLE}" for any part you cannot read.
+Rate legibility: "high" (every character is clear), "medium" (readable but some characters are ambiguous), "low" (key parts cannot be read).
+List each ambiguity you noticed, for example "the last digit could be 1 or 7".`;
+
+const CHECK_PROMPT = `You are checking ONE student answer against the teacher's marking scheme.
+Break the expected answer into the steps or points that earn marks, following the partial-credit rules if given.
+For each step, say what the student did and how much credit it earns. Accept a different but valid method.
+Then give the total suggested marks, never more than the maximum. Be fair and consistent: same work, same marks.`;
+
+// ---------------------------------------------------------------------------
+// Schemas and tool declarations
+// ---------------------------------------------------------------------------
+
+const FIRST_PASS_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    detectedStudentName: { type: Type.STRING, description: 'Student name found on paper header, or "Student"' },
+    detectedStudentId: { type: Type.STRING, description: 'Student Roll/ID number if found, or empty string' },
+    overallImpression: { type: Type.STRING, description: 'Brief overall note in English on handwriting clarity and attempt' },
+    markedQuestions: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          questionNumber: { type: Type.INTEGER },
+          transcribedAnswer: { type: Type.STRING, description: 'Verbatim transcription, including working' },
+          marksAwarded: { type: Type.NUMBER },
+          maxMarks: { type: Type.NUMBER },
+          confidence: { type: Type.STRING, description: '"high", "medium", or "low"' },
+          flagReason: { type: Type.STRING },
+          feedback: { type: Type.STRING },
+        },
+        required: ['questionNumber', 'transcribedAnswer', 'marksAwarded', 'maxMarks', 'confidence', 'feedback'],
+      },
+    },
+  },
+  required: ['detectedStudentName', 'markedQuestions'],
+};
+
+const REREAD_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    transcription: { type: Type.STRING },
+    legibility: { type: Type.STRING, description: '"high", "medium", or "low"' },
+    ambiguities: { type: Type.ARRAY, items: { type: Type.STRING } },
+  },
+  required: ['transcription', 'legibility'],
+};
+
+const CHECK_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    steps: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          expected: { type: Type.STRING },
+          studentDid: { type: Type.STRING },
+          credit: { type: Type.NUMBER },
+        },
+        required: ['expected', 'studentDid', 'credit'],
+      },
+    },
+    suggestedMarks: { type: Type.NUMBER },
+    explanation: { type: Type.STRING },
+  },
+  required: ['steps', 'suggestedMarks', 'explanation'],
+};
+
+const questionNumberParam = { type: Type.INTEGER, description: 'Question number from the marking scheme' };
+
+const TOOL_DECLARATIONS = [
+  {
+    name: 'reread_answer',
+    description: "Look at the student's handwriting for one question again and return a careful transcription with its legibility.",
+    parameters: { type: Type.OBJECT, properties: { questionNumber: questionNumberParam }, required: ['questionNumber'] },
+  },
+  {
+    name: 'check_working',
+    description: "Compare the student's answer step by step with the model answer and partial-credit rules; returns suggested marks.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        questionNumber: questionNumberParam,
+        transcribedAnswer: { type: Type.STRING, description: 'The transcription to check. Omit to use the latest one.' },
+      },
+      required: ['questionNumber'],
+    },
+  },
+  {
+    name: 'confirm_mark',
+    description: 'Record the final mark and student feedback for one question.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        questionNumber: questionNumberParam,
+        marks: { type: Type.NUMBER, description: 'Marks awarded, from 0 to the maximum' },
+        feedback: { type: Type.STRING, description: '1-2 encouraging sentences for the student' },
+        reason: { type: Type.STRING, description: 'Short reason for the teacher: why this mark' },
+        transcribedAnswer: { type: Type.STRING, description: 'Corrected transcription, if a re-read changed it' },
+      },
+      required: ['questionNumber', 'marks', 'reason'],
+    },
+  },
+  {
+    name: 'flag_for_teacher',
+    description: 'Hand one question to the teacher to decide, with the reason.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: { questionNumber: questionNumberParam, reason: { type: Type.STRING } },
+      required: ['questionNumber', 'reason'],
+    },
+  },
+  {
+    name: 'finish',
+    description: 'End the review.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: { summary: { type: Type.STRING, description: 'One sentence for the teacher on what you checked and changed' } },
+      required: ['summary'],
+    },
+  },
+];
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+export function parseJsonResponse(rawText: string | undefined): any {
+  const text = (rawText || '').trim();
+  if (!text) throw new Error('The AI returned an empty response.');
+  try {
+    return JSON.parse(text);
+  } catch {
+    const match = text.match(/\{[\s\S]*\}/);
+    if (match) return JSON.parse(match[0]);
+    throw new Error('Failed to parse AI response as JSON.');
+  }
+}
+
+function clampMarks(value: unknown, max: number): number {
+  let marks = Number(value);
+  if (!Number.isFinite(marks) || marks < 0) marks = 0;
+  if (marks > max) marks = max;
+  return Math.round(marks * 10) / 10;
+}
+
+function normalizeConfidence(value: unknown): Confidence {
+  const c = String(value || '').toLowerCase();
+  return c === 'high' ? 'high' : c === 'low' ? 'low' : 'medium';
+}
+
+function isBlank(answer: string): boolean {
+  const a = answer.trim();
+  return !a || a === BLANK_ANSWER || /^\[?(no response|blank)/i.test(a);
+}
+
+function describeScheme(q: SchemeQuestion): string {
+  return `Question ${q.number} (Max ${q.maxMarks} marks):
+Question: ${q.questionText}
+Model / Correct Answer: ${q.correctAnswer}
+Acceptable variations: ${q.acceptableVariations?.length ? q.acceptableVariations.join('; ') : 'None specified'}
+Partial credit guidance: ${q.partialCreditCriteria || 'Award partial marks for partial correctness or correct working'}`;
+}
+
+/** Why an answer needs the agent's attention, or null if it looks clear-cut. */
+export function attentionReason(q: AgentQuestion): string | null {
+  if (q.confidence === 'low') return 'low confidence reading';
+  if (q.confidence === 'medium') return 'medium confidence';
+  if (q.marksAwarded > 0 && q.marksAwarded < q.maxMarks) return 'partial marks';
+  if (q.marksAwarded === 0 && !isBlank(q.transcribedAnswer) && q.transcribedAnswer !== ILLEGIBLE) {
+    return 'zero marks for a written answer';
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// The agent
+// ---------------------------------------------------------------------------
+
+export async function runMarkingAgent(options: RunMarkingAgentOptions): Promise<AgentResult> {
+  const { generate, imageBase64, mimeType, scheme, maxTurns = 6, maxToolCalls = 16 } = options;
+  const log = options.log || (() => {});
+  const imagePart = { inlineData: { mimeType, data: imageBase64 } };
+  const schemeText = scheme.questions.map(describeScheme).join('\n\n');
+
+  const trace: AgentStep[] = [];
+  const addStep = (kind: AgentStep['kind'], detail: string, questionNumber?: number) => {
+    trace.push({ step: trace.length + 1, kind, detail, ...(questionNumber !== undefined ? { questionNumber } : {}) });
+    log(`[step ${trace.length}] ${kind}${questionNumber !== undefined ? ` Q${questionNumber}` : ''}: ${detail}`);
+  };
+
+  // ---- 1. First pass -------------------------------------------------------
+  const firstResponse = await generate({
+    contents: {
+      parts: [
+        imagePart,
+        {
+          text: `Exam Title: ${scheme.title || 'Class Examination'}
+Subject: ${scheme.subject || 'General'}
+Grade / Class: ${scheme.gradeClass || 'Secondary'}
+
+Marking Scheme:
+${schemeText}
+
+Inspect the attached student answer sheet photo. Extract the student name, evaluate each question, award marks, write helpful feedback, and assess your recognition confidence.`,
+        },
+      ],
+    },
+    config: {
+      systemInstruction: FIRST_PASS_PROMPT,
+      temperature: 0.1,
+      responseMimeType: 'application/json',
+      responseSchema: FIRST_PASS_SCHEMA,
+    },
+  });
+  const firstPass = parseJsonResponse(firstResponse?.text);
+  const drafted: any[] = Array.isArray(firstPass.markedQuestions) ? firstPass.markedQuestions : [];
+
+  const questions = new Map<number, AgentQuestion>();
+  const schemeByNumber = new Map<number, SchemeQuestion>();
+  for (const sq of scheme.questions) {
+    const number = Number(sq.number);
+    const max = Number(sq.maxMarks) || 0;
+    schemeByNumber.set(number, sq);
+    const mq = drafted.find((d) => Number(d.questionNumber) === number);
+    const marks = mq ? clampMarks(mq.marksAwarded, max) : 0;
+    questions.set(number, {
+      questionId: sq.id || `q_${number}`,
+      questionNumber: number,
+      questionText: sq.questionText || `Question ${number}`,
+      correctAnswer: sq.correctAnswer || '',
+      transcribedAnswer: String(mq?.transcribedAnswer || '').replace(/\\n/g, '\n').trim() || BLANK_ANSWER,
+      marksAwarded: marks,
+      originalAiMarks: marks,
+      firstPassMarks: marks,
+      maxMarks: max,
+      confidence: mq ? normalizeConfidence(mq.confidence) : 'low',
+      flagReason: mq ? mq.flagReason || '' : 'The first pass did not find an answer to this question on the sheet.',
+      feedback: mq?.feedback || '',
+      isOverriddenByTeacher: false,
+      agentAction: 'kept',
+      agentNote: '',
+    });
+  }
+
+  const needsAttention = [...questions.values()]
+    .map((q) => ({ q, reason: attentionReason(q) }))
+    .filter((x): x is { q: AgentQuestion; reason: string } => x.reason !== null);
+
+  const draftTotal = [...questions.values()].reduce((s, q) => s + q.marksAwarded, 0);
+  const maxTotal = [...questions.values()].reduce((s, q) => s + q.maxMarks, 0);
+  addStep(
+    'first_pass',
+    `Read the sheet and drafted marks for ${questions.size} questions (${Math.round(draftTotal * 10) / 10} / ${maxTotal}). ` +
+      (needsAttention.length
+        ? `${needsAttention.length} need attention: ${needsAttention.map((x) => `Q${x.q.questionNumber} (${x.reason})`).join(', ')}.`
+        : 'All answers look clear-cut.'),
+  );
+
+  // Latest legibility per question, from re-reads.
+  const legibility = new Map<number, Confidence>();
+  const decided = new Set<number>();
+  let summary = '';
+
+  // ---- 2. Review loop ------------------------------------------------------
+  if (needsAttention.length > 0) {
+    const draftForModel = [...questions.values()].map((q) => ({
+      questionNumber: q.questionNumber,
+      maxMarks: q.maxMarks,
+      transcribedAnswer: q.transcribedAnswer,
+      draftMarks: q.marksAwarded,
+      confidence: q.confidence,
+      flagReason: q.flagReason,
+      feedback: q.feedback,
+    }));
+
+    const contents: any[] = [
+      {
+        role: 'user',
+        parts: [
+          {
+            text: `Marking scheme:
+${schemeText}
+
+Your first-pass draft:
+${JSON.stringify(draftForModel, null, 2)}
+
+Needs attention:
+${needsAttention.map((x) => `- Question ${x.q.questionNumber}: ${x.reason}`).join('\n')}
+
+Review the draft now using your tools.`,
+          },
+        ],
+      },
+    ];
+
+    const tools: Record<string, (args: any) => Promise<any>> = {
+      reread_answer: async (args) => {
+        const q = questions.get(Number(args.questionNumber));
+        if (!q) return { error: `There is no question ${args.questionNumber} in the scheme.` };
+        const res = await generate({
+          contents: {
+            parts: [
+              imagePart,
+              { text: `Re-read the answer to Question ${q.questionNumber}: "${q.questionText}".\nThe first pass transcribed it as: ${q.transcribedAnswer}` },
+            ],
+          },
+          config: { systemInstruction: REREAD_PROMPT, temperature: 0, responseMimeType: 'application/json', responseSchema: REREAD_SCHEMA },
+        });
+        const out = parseJsonResponse(res?.text);
+        const level = normalizeConfidence(out.legibility);
+        legibility.set(q.questionNumber, level);
+        const ambiguities: string[] = Array.isArray(out.ambiguities) ? out.ambiguities : [];
+        addStep(
+          'reread_answer',
+          `Re-read the handwriting (legibility: ${level})${ambiguities.length ? `. Unsure about: ${ambiguities.join('; ')}` : ''}.`,
+          q.questionNumber,
+        );
+        return { transcription: String(out.transcription || ''), legibility: level, ambiguities };
+      },
+
+      check_working: async (args) => {
+        const q = questions.get(Number(args.questionNumber));
+        const sq = schemeByNumber.get(Number(args.questionNumber));
+        if (!q || !sq) return { error: `There is no question ${args.questionNumber} in the scheme.` };
+        const answer = String(args.transcribedAnswer || q.transcribedAnswer);
+        const res = await generate({
+          contents: `${describeScheme(sq)}\n\nStudent's answer:\n${answer}`,
+          config: { systemInstruction: CHECK_PROMPT, temperature: 0, responseMimeType: 'application/json', responseSchema: CHECK_SCHEMA },
+        });
+        const out = parseJsonResponse(res?.text);
+        const suggested = clampMarks(out.suggestedMarks, q.maxMarks);
+        addStep('check_working', `Checked the working step by step: suggests ${suggested} / ${q.maxMarks}. ${out.explanation || ''}`.trim(), q.questionNumber);
+        return { steps: Array.isArray(out.steps) ? out.steps : [], suggestedMarks: suggested, maxMarks: q.maxMarks, explanation: out.explanation || '' };
+      },
+
+      confirm_mark: async (args) => {
+        const q = questions.get(Number(args.questionNumber));
+        if (!q) return { error: `There is no question ${args.questionNumber} in the scheme.` };
+        const latestLegibility = legibility.get(q.questionNumber);
+        const transcription = String(args.transcribedAnswer || '').trim();
+        if (latestLegibility === 'low' || transcription === ILLEGIBLE || (!latestLegibility && q.transcribedAnswer === ILLEGIBLE)) {
+          addStep('guardrail', 'Refused to confirm a mark for handwriting that could not be read; the agent must flag it.', q.questionNumber);
+          return { error: 'This answer is illegible. You must not confirm a mark for it: call flag_for_teacher instead.' };
+        }
+        if (q.confidence === 'low' && !latestLegibility) {
+          addStep('guardrail', 'Refused to confirm a low-confidence reading before it was re-read.', q.questionNumber);
+          return { error: 'This answer was read with low confidence. Call reread_answer first, then confirm or flag it.' };
+        }
+        const marks = clampMarks(args.marks, q.maxMarks);
+        // Models sometimes send line breaks as a literal "\n"; store real line breaks.
+        const cleanTranscription = transcription.replace(/\\n/g, '\n').trim();
+        const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+        if (cleanTranscription && !sameText(cleanTranscription, q.transcribedAnswer)) q.transcribedAnswer = cleanTranscription;
+        const changed = marks !== q.firstPassMarks;
+        const readClearly = (latestLegibility || q.confidence) === 'high';
+        q.marksAwarded = marks;
+        if (args.feedback) q.feedback = String(args.feedback);
+        q.agentNote = String(args.reason || '');
+        decided.add(q.questionNumber);
+
+        // Raising a mark on handwriting the agent could only partly read is the teacher's call:
+        // keep the suggested mark, but flag it so the same paper never quietly gains marks on a guess.
+        if (marks > q.firstPassMarks && !readClearly) {
+          q.agentAction = 'flagged';
+          q.confidence = 'low';
+          q.flagReason = `The agent suggests raising this from ${q.firstPassMarks} to ${marks} / ${q.maxMarks}, but it could only partly read the handwriting. Please confirm.`;
+          addStep('guardrail', `Raised from ${q.firstPassMarks} to ${marks} / ${q.maxMarks} on a partly readable answer, so it was flagged for the teacher to confirm: ${q.agentNote}`, q.questionNumber);
+          return { ok: true, marks, maxMarks: q.maxMarks, note: 'Recorded, and flagged for the teacher because the handwriting was not fully clear.' };
+        }
+
+        q.agentAction = changed ? 'changed' : 'kept';
+        q.confidence = latestLegibility || (q.confidence === 'low' ? 'medium' : q.confidence);
+        if (q.confidence === 'high') q.flagReason = '';
+        addStep(
+          'confirm_mark',
+          changed
+            ? `Changed the mark from ${q.firstPassMarks} to ${marks} / ${q.maxMarks}: ${q.agentNote}`
+            : `Kept ${marks} / ${q.maxMarks}: ${q.agentNote}`,
+          q.questionNumber,
+        );
+        return { ok: true, marks, maxMarks: q.maxMarks };
+      },
+
+      flag_for_teacher: async (args) => {
+        const q = questions.get(Number(args.questionNumber));
+        if (!q) return { error: `There is no question ${args.questionNumber} in the scheme.` };
+        q.agentAction = 'flagged';
+        q.confidence = 'low';
+        q.flagReason = String(args.reason || 'Needs the teacher to decide.');
+        q.agentNote = q.flagReason;
+        decided.add(q.questionNumber);
+        addStep('flag_for_teacher', `Flagged for the teacher: ${q.flagReason}`, q.questionNumber);
+        return { ok: true };
+      },
+    };
+
+    let toolCalls = 0;
+    let finished = false;
+    for (let turn = 0; turn < maxTurns && !finished; turn++) {
+      const res = await generate({
+        contents,
+        config: { systemInstruction: REVIEW_PROMPT, temperature: 0.1, tools: [{ functionDeclarations: TOOL_DECLARATIONS }] },
+      });
+      const calls: any[] = res?.functionCalls || [];
+      const modelContent = res?.candidates?.[0]?.content;
+
+      if (calls.length === 0) {
+        // The model answered in text instead of calling finish: treat that as its summary.
+        summary = (res?.text || '').trim();
+        break;
+      }
+      contents.push(modelContent || { role: 'model', parts: calls.map((c) => ({ functionCall: c })) });
+
+      const finishCall = calls.find((c) => c.name === 'finish');
+      const workCalls = calls.filter((c) => c.name !== 'finish');
+
+      // Independent tool calls in the same turn run in parallel; confirm/flag run after reads and checks.
+      const runCall = async (call: any) => {
+        if (toolCalls >= maxToolCalls) return { error: 'Tool budget used up. Call finish now.' };
+        toolCalls++;
+        const tool = tools[call.name];
+        if (!tool) return { error: `Unknown tool ${call.name}.` };
+        try {
+          return await tool(call.args || {});
+        } catch (err: any) {
+          return { error: `Tool failed: ${err?.message || err}` };
+        }
+      };
+      const reads = workCalls.filter((c) => c.name === 'reread_answer' || c.name === 'check_working');
+      const decisions = workCalls.filter((c) => c.name !== 'reread_answer' && c.name !== 'check_working');
+      const results = new Map<any, any>();
+      const readResults = await Promise.all(reads.map(runCall));
+      reads.forEach((c, i) => results.set(c, readResults[i]));
+      for (const c of decisions) results.set(c, await runCall(c));
+
+      if (finishCall) {
+        summary = String(finishCall.args?.summary || '').trim();
+        results.set(finishCall, { ok: true });
+        finished = true;
+      }
+
+      contents.push({
+        role: 'user',
+        parts: calls.map((c) => ({
+          functionResponse: { ...(c.id ? { id: c.id } : {}), name: c.name, response: { output: results.get(c) } },
+        })),
+      });
+    }
+
+    if (summary) addStep('finish', summary);
+  } else {
+    summary = 'Every answer was read clearly and marked clear-cut, so no re-checks were needed.';
+    addStep('finish', summary);
+  }
+
+  // ---- 3. Guardrails for anything left undecided -----------------------------
+  for (const { q, reason } of needsAttention) {
+    if (decided.has(q.questionNumber)) continue;
+    if (q.confidence === 'low' || legibility.get(q.questionNumber) === 'low') {
+      q.agentAction = 'flagged';
+      q.confidence = 'low';
+      q.flagReason = q.flagReason || 'The agent could not confirm this answer; please review it.';
+      q.agentNote = q.flagReason;
+      addStep('guardrail', `The agent did not decide on this ${reason} answer, so it was flagged for the teacher.`, q.questionNumber);
+    } else {
+      q.agentAction = 'kept';
+      q.agentNote = `Not re-checked by the agent (${reason}); first-pass mark kept.`;
+      addStep('guardrail', `The agent did not decide on this answer; the first-pass mark was kept.`, q.questionNumber);
+    }
+  }
+
+  if (!summary) {
+    const changedCount = [...questions.values()].filter((q) => q.agentAction === 'changed').length;
+    const flaggedCount = [...questions.values()].filter((q) => q.agentAction === 'flagged').length;
+    summary = `Reviewed ${needsAttention.length} uncertain answers: ${changedCount} changed, ${flaggedCount} flagged for the teacher.`;
+  }
+
+  // The agent's final mark is the AI suggestion the teacher reviews.
+  for (const q of questions.values()) q.originalAiMarks = q.marksAwarded;
+
+  return {
+    detectedStudentName: firstPass.detectedStudentName || 'Student',
+    detectedStudentId: firstPass.detectedStudentId || '',
+    overallImpression: firstPass.overallImpression || '',
+    markedQuestions: [...questions.values()].sort((a, b) => a.questionNumber - b.questionNumber),
+    agentTrace: trace,
+    agentSummary: summary,
+  };
+}

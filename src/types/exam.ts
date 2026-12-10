@@ -46,6 +46,23 @@ export interface MarkedQuestion {
   feedback: string;
   isOverriddenByTeacher: boolean;
   teacherNote?: string;
+  /** The mark from the agent's first pass, before its review. originalAiMarks is the agent's final suggestion. */
+  firstPassMarks?: number;
+  /** What the marking agent did with this answer after its first pass. */
+  agentAction?: AgentAction;
+  /** The agent's reason for its decision, shown to the teacher. */
+  agentNote?: string;
+}
+
+/** The agent's final decision for one answer. */
+export type AgentAction = 'kept' | 'changed' | 'flagged';
+
+/** One step the marking agent took, shown to the teacher as a trace. */
+export interface AgentStep {
+  step: number;
+  kind: 'first_pass' | 'reread_answer' | 'check_working' | 'confirm_mark' | 'flag_for_teacher' | 'finish' | 'guardrail';
+  questionNumber?: number;
+  detail: string;
 }
 
 export interface StudentSubmission {
@@ -64,6 +81,10 @@ export interface StudentSubmission {
   maxScore: number;
   percentage: number;
   overallImpression?: string;
+  /** Every step the marking agent took on this paper. */
+  agentTrace?: AgentStep[];
+  /** The agent's one-line summary of its review. */
+  agentSummary?: string;
   status: 'ai_draft' | 'teacher_approved' | 'flagged';
   markedAt: string;
   reviewedAt?: string;

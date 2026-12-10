@@ -27,9 +27,9 @@ export const translations = {
   quickSampleLabel: 'Or test with realistic student sample sheets:',
   analyzingSheet: 'AI is reading handwritten answers...',
   analyzingStep1: '1. Transcribing student handwriting...',
-  analyzingStep2: '2. Evaluating answers against teacher marking scheme...',
-  analyzingStep3: '3. Generating constructive, student-friendly feedback...',
-  analyzingStep4: '4. Summing marks programmatically in code...',
+  analyzingStep2: '2. Drafting marks against the marking scheme...',
+  analyzingStep3: '3. Agent re-reading unclear answers and checking partial marks...',
+  analyzingStep4: '4. Confirming or flagging each answer, then summing marks in code...',
 
   // Marking Studio
   studioTitle: 'Teacher Review & Override Studio',
