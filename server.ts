@@ -3,6 +3,7 @@ import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 import path from 'path';
 import dotenv from 'dotenv';
+import { runMarkingAgent } from './server/markingAgent';
 
 dotenv.config();
 
@@ -20,27 +21,59 @@ const ai = new GoogleGenAI({
     headers: {
       'User-Agent': 'aistudio-build',
     },
-    timeout: 35000, // 35 seconds per request
+    timeout: 45000, // 45 seconds per request: reading a photo can be slow when the model is busy
   },
 });
 
-// Helper to execute model requests with resilient fallback
+// Temporary failures worth retrying: dropped connections, timeouts, rate limits, overloaded model.
+function isTransientError(err: any): boolean {
+  const text = `${err?.status ?? ''} ${err?.message ?? ''} ${err?.cause?.code ?? ''}`;
+  return /fetch failed|aborted|timeout|ECONNRESET|UND_ERR|\b(429|500|502|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand/i.test(text);
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Fast flash models in order of preference; later ones are fallbacks when earlier ones are overloaded.
+const CANDIDATE_MODELS = ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
+// After a model fails with a temporary error, skip it for this long so later calls go straight to one that works.
+const MODEL_COOLDOWN_MS = 5 * 60_000;
+const modelCooldownUntil = new Map<string, number>();
+
+// Helper to execute model requests with retries and model fallback.
+// The marking agent makes several calls per paper, so one temporary failure must not fail the whole paper.
 async function generateContentWithFallback(params: any) {
-  // Use fast, reliable flash models: gemini-3.5-flash primary, gemini-3.8-flash fallback
-  const candidateModels = ['gemini-3.5-flash', 'gemini-3.8-flash'];
+  const retryDelaysMs = [2000]; // up to 2 attempts per model
+  const now = Date.now();
+  // Models not cooling down keep their preference order and come first; cooling-down ones are a last resort.
+  const ordered = [
+    ...CANDIDATE_MODELS.filter((m) => (modelCooldownUntil.get(m) ?? 0) <= now),
+    ...CANDIDATE_MODELS.filter((m) => (modelCooldownUntil.get(m) ?? 0) > now),
+  ];
   let lastError: any = null;
 
-  for (const modelName of candidateModels) {
-    try {
-      console.log(`[Saxe Gemini] Calling model: ${modelName}`);
-      const res = await ai.models.generateContent({
-        ...params,
-        model: modelName,
-      });
-      return res;
-    } catch (err: any) {
-      console.warn(`[Saxe Gemini] Model ${modelName} encountered issue: ${err?.message || err}`);
-      lastError = err;
+  for (const modelName of ordered) {
+    const coolingDown = (modelCooldownUntil.get(modelName) ?? 0) > now;
+    const attempts = coolingDown ? 0 : retryDelaysMs.length; // one try only for a model that recently failed
+    for (let attempt = 0; attempt <= attempts; attempt++) {
+      try {
+        console.log(`[Saxe Gemini] Calling model: ${modelName}${attempt ? ` (retry ${attempt})` : ''}`);
+        const res = await ai.models.generateContent({
+          ...params,
+          model: modelName,
+        });
+        modelCooldownUntil.delete(modelName);
+        return res;
+      } catch (err: any) {
+        lastError = err;
+        const transient = isTransientError(err);
+        console.warn(`[Saxe Gemini] Model ${modelName} encountered issue${transient ? ' (temporary)' : ''}: ${err?.message || err}`);
+        if (!transient) break;
+        if (attempt === attempts) {
+          modelCooldownUntil.set(modelName, Date.now() + MODEL_COOLDOWN_MS);
+          break;
+        }
+        await sleep(retryDelaysMs[attempt]);
+      }
     }
   }
 
@@ -76,175 +109,32 @@ app.post('/api/mark-sheet', async (req: Request, res: Response) => {
       ? imageBase64.split(',')[1]
       : imageBase64;
 
-    const schemeDescription = markingScheme.questions.map((q: any) => {
-      return `Question ${q.number} (Max ${q.maxMarks} marks):
-Question: ${q.questionText}
-Model / Correct Answer: ${q.correctAnswer}
-Acceptable variations: ${q.acceptableVariations ? q.acceptableVariations.join('; ') : 'None specified'}
-Partial credit guidance: ${q.partialCreditCriteria || 'Award partial marks for partial correctness or correct working'}`;
-    }).join('\n\n');
-
-    const systemPrompt = `You are Saxe, a fair, highly attentive, and pedagogical AI exam marker assisting teachers.
-Your role is to carefully inspect handwritten student examination/quiz papers and evaluate them against the teacher's official marking scheme.
-
-IMPORTANT PRINCIPLES:
-1. Handwriting recognition: Transcribe what the student wrote for each question as faithfully as possible.
-2. Unclear handwriting: NEVER guess unreadable handwriting. If text is blurry, illegible, or torn, transcribe it as "[Illegible / Unreadable]", award 0 or minimal marks, set confidence to "low", and note in flagReason: "Handwriting is illegible, please review manually".
-3. Partial credit: If a student shows correct intermediate mathematical steps or a partially correct scientific definition/concept, award partial marks strictly up to the question maxMarks.
-4. Constructive feedback: For any lost marks (or to praise full marks), provide a short, 1-2 sentence explanation clarifying what was missing or why credit was given, written in clear, encouraging, student-friendly English.
-5. Student identification: Detect student name and ID if written on the paper header. If absent, use "Student".
-6. Marking format: Adhere strictly to the requested JSON schema. Do not output conversational text or markdown codeblocks outside the JSON schema.
-7. Language: All transcription notes, impressions, and feedback MUST be in English.`;
-
-    const userPrompt = `Exam Title: ${markingScheme.title || 'Class Examination'}
-Subject: ${markingScheme.subject || 'General'}
-Grade / Class: ${markingScheme.gradeClass || 'Secondary'}
-
-Marking Scheme:
-${schemeDescription}
-
-Please inspect the attached student answer sheet photo. Extract the student name, evaluate each question, award marks, write helpful feedback, and assess your recognition confidence.`;
-
-    const imagePart = {
-      inlineData: {
-        mimeType: mimeType || 'image/jpeg',
-        data: cleanBase64,
-      },
-    };
-
-    const textPart = {
-      text: userPrompt,
-    };
-
-    const response = await generateContentWithFallback({
-      contents: { parts: [imagePart, textPart] },
-      config: {
-        systemInstruction: systemPrompt,
-        temperature: 0.1, // Low temperature for strict, consistent marking
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            detectedStudentName: {
-              type: Type.STRING,
-              description: 'Student name found on paper header, or "Student"',
-            },
-            detectedStudentId: {
-              type: Type.STRING,
-              description: 'Student Roll/ID number if found, or empty string',
-            },
-            overallImpression: {
-              type: Type.STRING,
-              description: 'Brief overall note in English on student handwriting clarity and attempt',
-            },
-            markedQuestions: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  questionNumber: {
-                    type: Type.INTEGER,
-                    description: 'Question number matching the marking scheme',
-                  },
-                  transcribedAnswer: {
-                    type: Type.STRING,
-                    description: 'Verbatim transcription of what the student wrote for this question',
-                  },
-                  marksAwarded: {
-                    type: Type.NUMBER,
-                    description: 'Score given based on correctness and partial credit (cannot exceed maxMarks)',
-                  },
-                  maxMarks: {
-                    type: Type.NUMBER,
-                    description: 'Max marks for this question',
-                  },
-                  confidence: {
-                    type: Type.STRING,
-                    description: 'Recognition confidence: "high", "medium", or "low"',
-                  },
-                  flagReason: {
-                    type: Type.STRING,
-                    description: 'Reason for flagging if confidence is low or medium (e.g., messy handwriting, ambiguous digit)',
-                  },
-                  feedback: {
-                    type: Type.STRING,
-                    description: 'Encouraging, constructive feedback sentence in English explaining mistakes or praising good work',
-                  },
-                },
-                required: ['questionNumber', 'transcribedAnswer', 'marksAwarded', 'maxMarks', 'confidence', 'feedback'],
-              },
-            },
-          },
-          required: ['detectedStudentName', 'markedQuestions'],
-        },
-      },
+    // Run the marking agent: first pass, then a review loop where the model
+    // re-reads and re-checks uncertain answers and confirms or flags each one.
+    const result = await runMarkingAgent({
+      generate: generateContentWithFallback,
+      imageBase64: cleanBase64,
+      mimeType: mimeType || 'image/jpeg',
+      scheme: markingScheme,
+      log: (message) => console.log(`[Saxe Agent] ${message}`),
     });
 
-    const rawText = response?.text || '{}';
-    let parsedResult: any;
-    try {
-      parsedResult = JSON.parse(rawText.trim());
-    } catch (parseError) {
-      console.warn('JSON direct parse failed, attempting regex extraction:', rawText);
-      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        parsedResult = JSON.parse(jsonMatch[0]);
-      } else {
-        throw new Error('Failed to parse AI evaluation response.');
-      }
-    }
-
-    // Programmatic Total Calculation (Guarantee 100% mathematical accuracy)
-    let totalScore = 0;
-    let maxScore = 0;
-
-    const sanitizedQuestions = (parsedResult.markedQuestions || []).map((mq: any) => {
-      // Find original question in scheme to enforce maxMarks constraint
-      const schemeQ = markingScheme.questions.find((sq: any) => sq.number === mq.questionNumber);
-      const allowedMax = schemeQ ? Number(schemeQ.maxMarks) : Number(mq.maxMarks || 1);
-      
-      // Clamp awarded marks between 0 and allowedMax
-      let awarded = Number(mq.marksAwarded);
-      if (isNaN(awarded) || awarded < 0) awarded = 0;
-      if (awarded > allowedMax) awarded = allowedMax;
-      
-      // Round to 1 decimal place if needed
-      awarded = Math.round(awarded * 10) / 10;
-
-      totalScore += awarded;
-      maxScore += allowedMax;
-
-      const conf = String(mq.confidence || '').toLowerCase();
-      const normalizedConfidence: 'high' | 'medium' | 'low' = 
-        conf === 'high' ? 'high' : conf === 'low' ? 'low' : 'medium';
-
-      return {
-        questionId: schemeQ?.id || `q_${mq.questionNumber}`,
-        questionNumber: mq.questionNumber,
-        questionText: schemeQ?.questionText || `Question ${mq.questionNumber}`,
-        correctAnswer: schemeQ?.correctAnswer || '',
-        transcribedAnswer: mq.transcribedAnswer || '[No response provided / Blank]',
-        marksAwarded: awarded,
-        originalAiMarks: awarded,
-        maxMarks: allowedMax,
-        confidence: normalizedConfidence,
-        flagReason: mq.flagReason || '',
-        feedback: mq.feedback || '',
-        isOverriddenByTeacher: false,
-      };
-    });
-
+    // Programmatic total calculation (marks are already clamped per question by the agent)
+    const totalScore = Math.round(result.markedQuestions.reduce((sum, q) => sum + q.marksAwarded, 0) * 10) / 10;
+    const maxScore = result.markedQuestions.reduce((sum, q) => sum + q.maxMarks, 0);
     const percentage = maxScore > 0 ? Math.round((totalScore / maxScore) * 1000) / 10 : 0;
 
     res.json({
       success: true,
-      detectedStudentName: parsedResult.detectedStudentName || 'Student',
-      detectedStudentId: parsedResult.detectedStudentId || '',
-      overallImpression: parsedResult.overallImpression || '',
-      totalScore: Math.round(totalScore * 10) / 10,
+      detectedStudentName: result.detectedStudentName,
+      detectedStudentId: result.detectedStudentId,
+      overallImpression: result.overallImpression,
+      totalScore,
       maxScore,
       percentage,
-      markedQuestions: sanitizedQuestions,
+      markedQuestions: result.markedQuestions,
+      agentTrace: result.agentTrace,
+      agentSummary: result.agentSummary,
       evaluatedAt: new Date().toISOString(),
     });
   } catch (error: any) {

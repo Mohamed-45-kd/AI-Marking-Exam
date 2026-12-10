@@ -179,12 +179,13 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
     setErrorMessage(null);
 
     // Step simulation timers for user engagement
-    const timer1 = setTimeout(() => setProgressStep(2), 1200);
-    const timer2 = setTimeout(() => setProgressStep(3), 2800);
-    const timer3 = setTimeout(() => setProgressStep(4), 4500);
+    const timer1 = setTimeout(() => setProgressStep(2), 2000);
+    const timer2 = setTimeout(() => setProgressStep(3), 7000);
+    const timer3 = setTimeout(() => setProgressStep(4), 20000);
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 45000);
+    // The agent makes several model calls per paper and retries when Gemini is busy, so allow up to 5 minutes.
+    const timeoutId = setTimeout(() => controller.abort(), 300000);
 
     try {
       const optimizedImage = await downscaleImageForUpload(selectedImage);
@@ -235,6 +236,8 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
         maxScore: result.maxScore,
         percentage: result.percentage,
         overallImpression: result.overallImpression,
+        agentTrace: result.agentTrace,
+        agentSummary: result.agentSummary,
         status: hasLowConfidence ? 'flagged' : 'ai_draft',
         markedAt: new Date().toISOString(),
       };
@@ -683,7 +686,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
             </div>
 
             <p className="text-[11px] text-slate-400">
-              Processing in seconds with full reasoning...
+              The agent re-checks uncertain answers. This usually takes about a minute, longer when Gemini is busy.
             </p>
           </div>
         </div>
