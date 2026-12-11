@@ -6,8 +6,9 @@
  *    uncertain answer, using tools: re-read the handwriting, check the working against
  *    the partial-credit rules, then confirm a mark or flag the answer for the teacher.
  * 3. Guardrails in code: marks are clamped to each question's maximum, totals are summed
- *    in code, illegible answers can only be flagged, and anything the agent left
- *    undecided is handled by a fixed rule.
+ *    in code, illegible answers can only be flagged, a lowered mark (or a raised mark on
+ *    handwriting that was not read clearly) is flagged for the teacher, and anything the
+ *    agent left undecided is handled by a fixed rule.
  *
  * Nothing here is final: the teacher reviews and approves every mark in the app.
  */
@@ -488,6 +489,16 @@ Review the draft now using your tools.`,
           q.flagReason = `The agent suggests raising this from ${q.firstPassMarks} to ${marks} / ${q.maxMarks}, but it could only partly read the handwriting. Please confirm.`;
           addStep('guardrail', `Raised from ${q.firstPassMarks} to ${marks} / ${q.maxMarks} on a partly readable answer, so it was flagged for the teacher to confirm: ${q.agentNote}`, q.questionNumber);
           return { ok: true, marks, maxMarks: q.maxMarks, note: 'Recorded, and flagged for the teacher because the handwriting was not fully clear.' };
+        }
+
+        // Taking marks away from a student is always the teacher's call, however clearly it was read:
+        // keep the suggested mark, but flag it so no student quietly loses marks to the agent.
+        if (marks < q.firstPassMarks) {
+          q.agentAction = 'flagged';
+          q.confidence = 'low';
+          q.flagReason = `The agent suggests lowering this from ${q.firstPassMarks} to ${marks} / ${q.maxMarks}: ${q.agentNote || 'no reason given'}. Please confirm.`;
+          addStep('guardrail', `Lowered from ${q.firstPassMarks} to ${marks} / ${q.maxMarks}, so it was flagged for the teacher to confirm: ${q.agentNote}`, q.questionNumber);
+          return { ok: true, marks, maxMarks: q.maxMarks, note: 'Recorded, and flagged for the teacher because the mark went down.' };
         }
 
         q.agentAction = changed ? 'changed' : 'kept';
