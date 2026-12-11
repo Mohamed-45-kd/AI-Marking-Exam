@@ -1,8 +1,8 @@
 export const translations = {
   appTitle: 'Saxe',
   appTagline: 'AI Exam & Handwritten Quiz Marker',
-  hackathonBanner: 'NYLP AI Hackathon 2026 Submission · Mohamed Weli Jama (Mohaan)',
-  viewHackathonSubmission: 'Project Overview & Impact',
+  topBarMessage: 'Marks handwritten exams against your scheme · You approve every mark',
+  viewProjectOverview: 'About Saxe',
   
   // Navigation
   navScanner: 'Scan & Mark',

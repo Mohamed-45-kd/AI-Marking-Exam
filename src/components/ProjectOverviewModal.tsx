@@ -1,12 +1,12 @@
 import React from 'react';
-import { X, Award, CheckCircle2, ShieldCheck, Cpu, Clock, School, Sparkles } from 'lucide-react';
+import { X, Bot, CheckCircle2, ShieldCheck, Cpu, Clock, School, Sparkles } from 'lucide-react';
 
-interface HackathonModalProps {
+interface ProjectOverviewModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-export const HackathonModal: React.FC<HackathonModalProps> = ({ isOpen, onClose }) => {
+export const ProjectOverviewModal: React.FC<ProjectOverviewModalProps> = ({ isOpen, onClose }) => {
   if (!isOpen) return null;
 
   return (
@@ -23,8 +23,8 @@ export const HackathonModal: React.FC<HackathonModalProps> = ({ isOpen, onClose 
           
           <div className="flex items-center gap-2 mb-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/30 text-emerald-100 border border-emerald-400/30">
-              <Award className="w-3.5 h-3.5 text-amber-300" />
-              NYLP AI Hackathon 2026 · Build AI for Real-World Impact
+              <Bot className="w-3.5 h-3.5 text-amber-300" />
+              AI marking agent for teachers
             </span>
           </div>
 
@@ -32,7 +32,7 @@ export const HackathonModal: React.FC<HackathonModalProps> = ({ isOpen, onClose 
             <span>Saxe – AI Exam Marker</span>
           </h2>
           <p className="text-emerald-100 text-sm mt-1">
-            Submitted by <strong className="text-white">Mohamed Weli Jama (Mohaan)</strong> · Category: Education
+            Built by <strong className="text-white">Mohamed Weli Jama (Mohaan)</strong> · Education
           </p>
         </div>
 
@@ -84,16 +84,20 @@ export const HackathonModal: React.FC<HackathonModalProps> = ({ isOpen, onClose 
           <div>
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 border-b pb-2 mb-3">
               <Cpu className="w-4 h-4 text-emerald-600" />
-              AI Methodology: Multimodal Vision + Pedagogical Reasoning
+              AI Methodology: A Marking Agent That Checks Its Own Work
             </h3>
             <div className="space-y-2 text-slate-600">
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span><strong>Model:</strong> Google Gemini 3.8 Flash via the Gemini API (vision + text) running on a secure Express backend server.</span>
+                <span><strong>Model:</strong> Google Gemini Flash models via the Gemini API (vision + text), called from a secure Express backend, with automatic fallback when a model is busy.</span>
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                 <span><strong>Handwriting Transcription:</strong> Multimodal recognition transcribes handwritten answers and associates them with question numbers.</span>
+              </div>
+              <div className="flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span><strong>Agent Review:</strong> After a first pass, the agent re-reads unclear answers, checks the working behind partial marks, and then confirms each mark or flags it for the teacher. It flags, rather than raises, a mark on an answer it could not read clearly.</span>
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
@@ -140,7 +144,7 @@ export const HackathonModal: React.FC<HackathonModalProps> = ({ isOpen, onClose 
         {/* Footer */}
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex justify-between items-center">
           <div className="text-xs text-slate-500">
-            NYLP AI Hackathon 2026 · Mohamed Weli Jama (Mohaan)
+            Saxe · Built by Mohamed Weli Jama (Mohaan)
           </div>
           <button
             onClick={onClose}

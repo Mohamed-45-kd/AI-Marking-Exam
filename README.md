@@ -1,6 +1,6 @@
 # Saxe – AI Exam Marker
 
-**NYLP AI Hackathon 2026 · Build AI for Real-World Impact · Category: Education**
+**An AI marking agent for handwritten exams · Education**
 
 Saxe ("correct" in Somali) is an AI exam marker for teachers. A teacher photographs a student's handwritten answer sheet, and Saxe reads the handwriting, marks every answer against the teacher's own marking scheme, and writes a short explanation for every lost mark. The teacher reviews and approves every result.
 
