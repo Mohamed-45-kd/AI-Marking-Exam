@@ -1,11 +1,11 @@
 import React from 'react';
-import { CheckCircle2, Award, Camera, Edit3, BarChart3, FileText, Printer, Clock } from 'lucide-react';
+import { CheckCircle2, Bot, Camera, Edit3, BarChart3, FileText, Printer, Clock } from 'lucide-react';
 import { translations as t } from '../translations/i18n';
 
 interface HeaderProps {
   currentTab: 'scanner' | 'review' | 'insights' | 'schemes' | 'print';
   setCurrentTab: (tab: 'scanner' | 'review' | 'insights' | 'schemes' | 'print') => void;
-  onOpenHackathon: () => void;
+  onOpenOverview: () => void;
   stats: {
     totalMarked: number;
     hoursSaved: number;
@@ -17,30 +17,30 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   currentTab,
   setCurrentTab,
-  onOpenHackathon,
+  onOpenOverview,
   stats,
 }) => {
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-xs no-print">
-      {/* Top Hackathon Announcement Bar */}
+      {/* Top Product Bar */}
       <div className="bg-slate-900 text-white text-xs py-1.5 px-4">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1 font-semibold text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-800">
-              <Award className="w-3.5 h-3.5 text-amber-400" />
-              NYLP AI Hackathon 2026
+              <Bot className="w-3.5 h-3.5 text-amber-400" />
+              AI Marking Agent
             </span>
             <span className="hidden sm:inline text-slate-300">
-              {t.hackathonBanner}
+              {t.topBarMessage}
             </span>
           </div>
 
           <div className="flex items-center gap-3">
             <button
-              onClick={onOpenHackathon}
+              onClick={onOpenOverview}
               className="text-xs text-amber-300 hover:text-white underline underline-offset-2 font-medium transition-colors cursor-pointer"
             >
-              {t.viewHackathonSubmission} →
+              {t.viewProjectOverview} →
             </button>
           </div>
         </div>

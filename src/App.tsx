@@ -5,13 +5,13 @@ import { MarkingStudio } from './components/MarkingStudio';
 import { ClassInsights } from './components/ClassInsights';
 import { ExamSchemeEditor } from './components/ExamSchemeEditor';
 import { PrintSlips } from './components/PrintSlips';
-import { HackathonModal } from './components/HackathonModal';
+import { ProjectOverviewModal } from './components/ProjectOverviewModal';
 import { DEFAULT_EXAMS, INITIAL_SUBMISSIONS } from './data/sampleExams';
 import { Exam, StudentSubmission } from './types/exam';
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState<'scanner' | 'review' | 'insights' | 'schemes' | 'print'>('scanner');
-  const [isHackathonModalOpen, setIsHackathonModalOpen] = useState(false);
+  const [isOverviewOpen, setIsOverviewOpen] = useState(false);
 
   // Exams State (stored in localStorage)
   const [exams, setExams] = useState<Exam[]>(() => {
@@ -104,7 +104,7 @@ export default function App() {
       <Header
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
-        onOpenHackathon={() => setIsHackathonModalOpen(true)}
+        onOpenOverview={() => setIsOverviewOpen(true)}
         stats={{
           totalMarked,
           hoursSaved,
@@ -166,10 +166,10 @@ export default function App() {
         )}
       </main>
 
-      {/* Hackathon Submission Modal */}
-      <HackathonModal
-        isOpen={isHackathonModalOpen}
-        onClose={() => setIsHackathonModalOpen(false)}
+      {/* Project Overview Modal */}
+      <ProjectOverviewModal
+        isOpen={isOverviewOpen}
+        onClose={() => setIsOverviewOpen(false)}
       />
     </div>
   );
