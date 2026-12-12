@@ -8,6 +8,28 @@ import { PrintSlips } from './components/PrintSlips';
 import { ProjectOverviewModal } from './components/ProjectOverviewModal';
 import { DEFAULT_EXAMS, INITIAL_SUBMISSIONS } from './data/sampleExams';
 import { Exam, StudentSubmission } from './types/exam';
+import { useClassBatch } from './hooks/useClassBatch';
+
+// Save submissions to localStorage. Photos take most of the space, so when the browser's
+// storage is full, drop the photos of the oldest papers first (their marks are kept).
+function saveSubmissions(submissions: StudentSubmission[]) {
+  // submissions are newest first; keep photos for the newest `keep` papers, halving until it fits.
+  let keep = submissions.length;
+  while (true) {
+    const toSave = submissions.map((s, i) => (i < keep ? s : { ...s, imageUri: '' }));
+    try {
+      localStorage.setItem('saxe_submissions_en', JSON.stringify(toSave));
+      if (keep < submissions.length) {
+        console.warn(`Browser storage is full: saved photos for the newest ${keep} papers only.`);
+      }
+      return;
+    } catch {
+      if (keep === 0) break;
+      keep = Math.floor(keep / 2);
+    }
+  }
+  console.error('Could not save marked papers to browser storage.');
+}
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState<'scanner' | 'review' | 'insights' | 'schemes' | 'print'>('scanner');
@@ -46,7 +68,7 @@ export default function App() {
   }, [exams]);
 
   useEffect(() => {
-    localStorage.setItem('saxe_submissions_en', JSON.stringify(submissions));
+    saveSubmissions(submissions);
   }, [submissions]);
 
   // Current active exam object
@@ -69,6 +91,21 @@ export default function App() {
   const handleGradingComplete = (newSubmission: StudentSubmission) => {
     setSubmissions((prev) => [newSubmission, ...prev]);
     setActiveSubmissionId(newSubmission.id);
+    setCurrentTab('review');
+  };
+
+  // Class batch: each finished paper goes straight into Teacher Review, without leaving the current screen.
+  const classBatch = useClassBatch((newSubmission) => {
+    setSubmissions((prev) => [newSubmission, ...prev]);
+    setActiveSubmissionId((current) => current ?? newSubmission.id);
+  });
+
+  const openSubmission = (submissionId: string) => {
+    const sub = submissions.find((s) => s.id === submissionId);
+    if (sub && sub.examId !== selectedExamId && exams.some((e) => e.id === sub.examId)) {
+      setSelectedExamId(sub.examId);
+    }
+    setActiveSubmissionId(submissionId);
     setCurrentTab('review');
   };
 
@@ -105,6 +142,16 @@ export default function App() {
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
         onOpenOverview={() => setIsOverviewOpen(true)}
+        batchProgress={
+          classBatch.counts.total > 0
+            ? {
+                finished: classBatch.counts.done + classBatch.counts.failed,
+                total: classBatch.counts.total,
+                active: classBatch.counts.marking > 0,
+              }
+            : null
+        }
+        onOpenBatch={() => setCurrentTab('scanner')}
         stats={{
           totalMarked,
           hoursSaved,
@@ -121,6 +168,8 @@ export default function App() {
             selectedExamId={selectedExamId}
             setSelectedExamId={setSelectedExamId}
             onGradingComplete={handleGradingComplete}
+            batch={classBatch}
+            onOpenSubmission={openSubmission}
           />
         )}
 

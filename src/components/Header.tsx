@@ -1,11 +1,13 @@
 import React from 'react';
-import { CheckCircle2, Bot, Camera, Edit3, BarChart3, FileText, Printer, Clock } from 'lucide-react';
+import { CheckCircle2, Bot, Loader2, Users, Camera, Edit3, BarChart3, FileText, Printer, Clock } from 'lucide-react';
 import { translations as t } from '../translations/i18n';
 
 interface HeaderProps {
   currentTab: 'scanner' | 'review' | 'insights' | 'schemes' | 'print';
   setCurrentTab: (tab: 'scanner' | 'review' | 'insights' | 'schemes' | 'print') => void;
   onOpenOverview: () => void;
+  batchProgress?: { finished: number; total: number; active: boolean } | null;
+  onOpenBatch?: () => void;
   stats: {
     totalMarked: number;
     hoursSaved: number;
@@ -18,6 +20,8 @@ export const Header: React.FC<HeaderProps> = ({
   currentTab,
   setCurrentTab,
   onOpenOverview,
+  batchProgress,
+  onOpenBatch,
   stats,
 }) => {
   return (
@@ -36,6 +40,16 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           <div className="flex items-center gap-3">
+            {batchProgress && (
+              <button
+                onClick={onOpenBatch}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-200 bg-emerald-950/80 border border-emerald-800 px-2 py-0.5 rounded cursor-pointer hover:text-white"
+                title="Open the class marking list"
+              >
+                {batchProgress.active ? <Loader2 className="w-3 h-3 animate-spin" /> : <Users className="w-3 h-3" />}
+                Class: {batchProgress.finished}/{batchProgress.total} marked
+              </button>
+            )}
             <button
               onClick={onOpenOverview}
               className="text-xs text-amber-300 hover:text-white underline underline-offset-2 font-medium transition-colors cursor-pointer"

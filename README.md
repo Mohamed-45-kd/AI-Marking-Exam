@@ -37,6 +37,7 @@ I teach in Somaliland myself, so this project comes from a problem I face every 
 ## Features
 
 - **Photo-to-marks:** handwriting transcription and marking in one step.
+- **Mark a whole class at once:** in Scan & Mark, choose **Whole class**, add every student's photo together, and press Start. The agent marks two papers at a time and reads each student's name from the sheet. Finished papers go straight into Teacher Review, so the teacher can start reviewing while the rest are marked. Failed papers can be retried, and the page must stay open until the batch is done.
 - **Partial credit:** correct working is rewarded even when the final answer is wrong.
 - **Feedback for every lost mark:** short, student-friendly explanations.
 - **Confidence flags:** each answer is rated high / medium / low confidence; illegible handwriting is flagged for the teacher, never guessed.
@@ -99,6 +100,8 @@ AI is the core of the product: a multimodal model reads handwriting and reasons 
 - Long essay answers are harder to mark fairly than short answers and maths.
 - Feedback is currently in English only; Somali feedback is planned.
 - Needs internet to reach the Gemini API.
+- A free-tier Gemini key allows only a few requests per minute per model. A class batch reaches that limit, so the server waits for the limit to clear (Gemini says how long) and spreads calls across fallback models. A class of 40 then takes much longer than with a paid key.
+- If the browser's storage fills up, the photos of the oldest papers are dropped from storage first; their marks are kept.
 - The API has no login or rate limiting yet, so it is a demo, not a production deployment.
 - The demo includes some pre-filled sample results to show Class Insights; new papers are marked live by Gemini.
 
@@ -139,7 +142,6 @@ The app needs a running Node server (the AI calls are made server-side), so it i
 ## Future plans
 
 - Feedback in Somali as well as English.
-- Batch upload to mark a whole class at once.
 - Teacher accounts and a cloud database.
 - Pilot with teachers at schools in Somaliland and measure accuracy against teacher marks.
 

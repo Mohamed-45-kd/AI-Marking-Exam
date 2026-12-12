@@ -216,7 +216,7 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
                   <input
                     type="text"
                     value={submission.studentName}
-                    onChange={(e) => onUpdateSubmission({ ...submission, studentName: e.target.value })}
+                    onChange={(e) => onUpdateSubmission({ ...submission, studentName: e.target.value, nameNeedsCheck: false })}
                     className="text-base font-bold text-slate-900 border border-slate-300 rounded px-2 py-1"
                   />
                   <input
@@ -250,6 +250,16 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                   </button>
+                  {submission.nameNeedsCheck && (
+                    <button
+                      onClick={() => setIsEditingStudentInfo(true)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-300 cursor-pointer hover:bg-amber-100"
+                      title="Saxe could not find a name on this sheet, so it used the photo's file name. Click to enter the student's name."
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                      No name on the sheet: check it
+                    </button>
+                  )}
                 </>
               )}
 

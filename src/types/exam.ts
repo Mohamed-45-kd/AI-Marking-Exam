@@ -69,6 +69,8 @@ export interface StudentSubmission {
   id: string;
   examId: string;
   studentName: string;
+  /** True when no name was found on the sheet and a placeholder (such as the photo's file name) was used. */
+  nameNeedsCheck?: boolean;
   studentId?: string;
   gradeClass?: string;
   examDate?: string;

@@ -1,0 +1,91 @@
+import { Exam, StudentSubmission } from '../types/exam';
+
+// The agent makes several model calls per paper and retries when Gemini is busy, so allow up to 5 minutes.
+export const MARKING_TIMEOUT_MS = 300000;
+
+/** Downscale large camera images so uploads are fast and stay within the server's limits. */
+export const downscaleImageForUpload = (dataUrl: string, maxDimension = 1400): Promise<string> => {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      let { width, height } = img;
+      if (width <= maxDimension && height <= maxDimension) {
+        resolve(dataUrl);
+        return;
+      }
+      if (width > height) {
+        height = Math.round((height * maxDimension) / width);
+        width = maxDimension;
+      } else {
+        width = Math.round((width * maxDimension) / height);
+        height = maxDimension;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+};
+
+/** Read an image file as a data URL, downscaled for upload. */
+export const readImageFile = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      const raw = e.target?.result as string;
+      try {
+        resolve(await downscaleImageForUpload(raw));
+      } catch {
+        resolve(raw);
+      }
+    };
+    reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+    reader.readAsDataURL(file);
+  });
+
+export interface MarkSheetResult {
+  detectedStudentName?: string;
+  detectedStudentId?: string;
+  overallImpression?: string;
+  markedQuestions: StudentSubmission['markedQuestions'];
+  totalScore: number;
+  maxScore: number;
+  percentage: number;
+  agentTrace?: StudentSubmission['agentTrace'];
+  agentSummary?: string;
+}
+
+/** Send one answer sheet to the marking agent and return its result. Throws with a readable message on failure. */
+export async function markSheet(imageDataUrl: string, exam: Exam, signal?: AbortSignal): Promise<MarkSheetResult> {
+  const optimizedImage = await downscaleImageForUpload(imageDataUrl);
+  const response = await fetch('/api/mark-sheet', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ imageBase64: optimizedImage, mimeType: 'image/jpeg', markingScheme: exam }),
+    signal,
+  });
+  if (!response.ok) {
+    let message = `Marking failed (HTTP ${response.status}).`;
+    try {
+      const errorData = await response.json();
+      if (errorData?.error) message = errorData.error;
+    } catch {
+      /* the body was not JSON */
+    }
+    throw new Error(message);
+  }
+  return response.json();
+}
+
+/** True when any answer needs the teacher, so the paper goes into review as flagged. */
+export const hasLowConfidence = (result: MarkSheetResult) =>
+  result.markedQuestions.some((q) => q.confidence === 'low');
