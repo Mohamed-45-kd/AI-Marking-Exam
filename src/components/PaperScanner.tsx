@@ -2,19 +2,24 @@ import React, { useState, useRef } from 'react';
 import { 
   Camera, Upload, Sparkles, AlertCircle, RefreshCw, CheckCircle2, 
   UserCheck, ArrowRight, FileDown, Check, User, Hash, Calendar, Phone, 
-  FileText, ShieldCheck
+  FileText, ShieldCheck, Users
 } from 'lucide-react';
 import { Exam, StudentSubmission, StudentDetails } from '../types/exam';
 import { translations as t } from '../translations/i18n';
 import { SAMPLE_STUDENT_PRESETS } from '../data/sampleExams';
 import { generateSyntheticSheetDataUrl } from '../utils/sheetCanvasGenerator';
 import { downloadStudentPdf } from '../utils/pdfGenerator';
+import { MARKING_TIMEOUT_MS, downscaleImageForUpload, hasLowConfidence, markSheet } from '../utils/markSheet';
+import { ClassBatch } from '../hooks/useClassBatch';
+import { ClassBatchPanel } from './ClassBatchPanel';
 
 interface PaperScannerProps {
   exams: Exam[];
   selectedExamId: string;
   setSelectedExamId: (id: string) => void;
   onGradingComplete: (submission: StudentSubmission) => void;
+  batch: ClassBatch;
+  onOpenSubmission: (submissionId: string) => void;
 }
 
 export const PaperScanner: React.FC<PaperScannerProps> = ({
@@ -22,11 +27,15 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
   selectedExamId,
   setSelectedExamId,
   onGradingComplete,
+  batch,
+  onOpenSubmission,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const currentExam = exams.find((e) => e.id === selectedExamId) || exams[0];
+  // Open on the class view while a class batch is in progress.
+  const [mode, setMode] = useState<'single' | 'class'>(() => (batch.items.length > 0 ? 'class' : 'single'));
 
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -55,39 +64,6 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
       }));
     }
   }, [currentExam]);
-
-  // Helper to downscale large camera images for fast, resilient uploads
-  const downscaleImageForUpload = (dataUrl: string, maxDimension = 1400): Promise<string> => {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        let { width, height } = img;
-        if (width <= maxDimension && height <= maxDimension) {
-          resolve(dataUrl);
-          return;
-        }
-        if (width > height) {
-          height = Math.round((height * maxDimension) / width);
-          width = maxDimension;
-        } else {
-          width = Math.round((width * maxDimension) / height);
-          height = maxDimension;
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(dataUrl);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
-      };
-      img.onerror = () => resolve(dataUrl);
-      img.src = dataUrl;
-    });
-  };
 
   // Handle image upload from file or camera
   const handleImageFile = (file: File) => {
@@ -184,37 +160,18 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
     const timer3 = setTimeout(() => setProgressStep(4), 20000);
 
     const controller = new AbortController();
-    // The agent makes several model calls per paper and retries when Gemini is busy, so allow up to 5 minutes.
-    const timeoutId = setTimeout(() => controller.abort(), 300000);
+    const timeoutId = setTimeout(() => controller.abort(), MARKING_TIMEOUT_MS);
 
     try {
-      const optimizedImage = await downscaleImageForUpload(selectedImage);
-
-      const response = await fetch('/api/mark-sheet', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: optimizedImage,
-          mimeType: 'image/jpeg',
-          markingScheme: currentExam,
-        }),
-        signal: controller.signal,
-      });
+      const result = await markSheet(selectedImage, currentExam, controller.signal);
 
       clearTimeout(timer1);
       clearTimeout(timer2);
       clearTimeout(timer3);
       clearTimeout(timeoutId);
 
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to mark paper');
-      }
-
-      const result = await response.json();
-
       // Check if any question has low confidence to flag status
-      const hasLowConfidence = result.markedQuestions.some((q: any) => q.confidence === 'low');
+      const lowConfidence = hasLowConfidence(result);
 
       // Resolve final student name & ID (prefer manual input, fallback to AI detection)
       const finalName = studentDetails.studentName.trim() || result.detectedStudentName || 'Student';
@@ -235,10 +192,10 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
         totalScore: result.totalScore,
         maxScore: result.maxScore,
         percentage: result.percentage,
-        overallImpression: result.overallImpression,
+        overallImpression: result.overallImpression || '',
         agentTrace: result.agentTrace,
         agentSummary: result.agentSummary,
-        status: hasLowConfidence ? 'flagged' : 'ai_draft',
+        status: lowConfidence ? 'flagged' : 'ai_draft',
         markedAt: new Date().toISOString(),
       };
 
@@ -306,7 +263,42 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
         </div>
       </div>
 
-      {/* Main Upload / Capture & Student Details Grid */}
+      {/* Marking mode: one paper or the whole class */}
+      <div className="flex justify-center">
+        <div className="inline-flex bg-white border border-slate-200 rounded-xl p-1 shadow-xs" role="tablist" aria-label="Marking mode">
+          <button
+            role="tab"
+            aria-selected={mode === 'single'}
+            onClick={() => setMode('single')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+              mode === 'single' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Camera className="w-3.5 h-3.5" />
+            One paper
+          </button>
+          <button
+            role="tab"
+            aria-selected={mode === 'class'}
+            onClick={() => setMode('class')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+              mode === 'class' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            Whole class
+            {batch.counts.total > 0 && (
+              <span className={`ml-1 px-1.5 rounded-full text-[10px] ${mode === 'class' ? 'bg-white/20' : 'bg-slate-200 text-slate-700'}`}>
+                {batch.counts.done + batch.counts.failed}/{batch.counts.total}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {mode === 'class' ? (
+        <ClassBatchPanel batch={batch} exam={currentExam} onOpenSubmission={onOpenSubmission} />
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
         {/* Left Column: Image Picker & Preview */}
         <div className="md:col-span-6 space-y-4">
@@ -644,6 +636,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* Loading Modal / Step Progress */}
       {isProcessing && (
@@ -661,7 +654,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
                 {t.analyzingSheet}
               </h3>
               <p className="text-xs text-slate-500 mt-1">
-                Google Gemini 3.8 Flash Multimodal Vision
+                Saxe marking agent · Google Gemini
               </p>
             </div>
 

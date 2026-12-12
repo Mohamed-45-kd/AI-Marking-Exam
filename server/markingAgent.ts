@@ -134,7 +134,7 @@ Then give the total suggested marks, never more than the maximum. Be fair and co
 const FIRST_PASS_SCHEMA = {
   type: Type.OBJECT,
   properties: {
-    detectedStudentName: { type: Type.STRING, description: 'Student name found on paper header, or "Student"' },
+    detectedStudentName: { type: Type.STRING, description: 'Student name written on the paper, or an empty string if no name is written' },
     detectedStudentId: { type: Type.STRING, description: 'Student Roll/ID number if found, or empty string' },
     overallImpression: { type: Type.STRING, description: 'Brief overall note in English on handwriting clarity and attempt' },
     markedQuestions: {
@@ -612,7 +612,7 @@ Review the draft now using your tools.`,
   for (const q of questions.values()) q.originalAiMarks = q.marksAwarded;
 
   return {
-    detectedStudentName: firstPass.detectedStudentName || 'Student',
+    detectedStudentName: (firstPass.detectedStudentName || '').trim(),
     detectedStudentId: firstPass.detectedStudentId || '',
     overallImpression: firstPass.overallImpression || '',
     markedQuestions: [...questions.values()].sort((a, b) => a.questionNumber - b.questionNumber),

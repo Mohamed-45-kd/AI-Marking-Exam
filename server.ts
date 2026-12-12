@@ -4,6 +4,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import path from 'path';
 import dotenv from 'dotenv';
 import { runMarkingAgent } from './server/markingAgent';
+import { createModelFallback } from './server/modelFallback';
 
 dotenv.config();
 
@@ -25,60 +26,10 @@ const ai = new GoogleGenAI({
   },
 });
 
-// Temporary failures worth retrying: dropped connections, timeouts, rate limits, overloaded model.
-function isTransientError(err: any): boolean {
-  const text = `${err?.status ?? ''} ${err?.message ?? ''} ${err?.cause?.code ?? ''}`;
-  return /fetch failed|aborted|timeout|ECONNRESET|UND_ERR|\b(429|500|502|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand/i.test(text);
-}
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// Fast flash models in order of preference; later ones are fallbacks when earlier ones are overloaded.
-const CANDIDATE_MODELS = ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
-// After a model fails with a temporary error, skip it for this long so later calls go straight to one that works.
-const MODEL_COOLDOWN_MS = 5 * 60_000;
-const modelCooldownUntil = new Map<string, number>();
-
-// Helper to execute model requests with retries and model fallback.
-// The marking agent makes several calls per paper, so one temporary failure must not fail the whole paper.
-async function generateContentWithFallback(params: any) {
-  const retryDelaysMs = [2000]; // up to 2 attempts per model
-  const now = Date.now();
-  // Models not cooling down keep their preference order and come first; cooling-down ones are a last resort.
-  const ordered = [
-    ...CANDIDATE_MODELS.filter((m) => (modelCooldownUntil.get(m) ?? 0) <= now),
-    ...CANDIDATE_MODELS.filter((m) => (modelCooldownUntil.get(m) ?? 0) > now),
-  ];
-  let lastError: any = null;
-
-  for (const modelName of ordered) {
-    const coolingDown = (modelCooldownUntil.get(modelName) ?? 0) > now;
-    const attempts = coolingDown ? 0 : retryDelaysMs.length; // one try only for a model that recently failed
-    for (let attempt = 0; attempt <= attempts; attempt++) {
-      try {
-        console.log(`[Saxe Gemini] Calling model: ${modelName}${attempt ? ` (retry ${attempt})` : ''}`);
-        const res = await ai.models.generateContent({
-          ...params,
-          model: modelName,
-        });
-        modelCooldownUntil.delete(modelName);
-        return res;
-      } catch (err: any) {
-        lastError = err;
-        const transient = isTransientError(err);
-        console.warn(`[Saxe Gemini] Model ${modelName} encountered issue${transient ? ' (temporary)' : ''}: ${err?.message || err}`);
-        if (!transient) break;
-        if (attempt === attempts) {
-          modelCooldownUntil.set(modelName, Date.now() + MODEL_COOLDOWN_MS);
-          break;
-        }
-        await sleep(retryDelaysMs[attempt]);
-      }
-    }
-  }
-
-  throw lastError;
-}
+// Calls Gemini with retries, model fallback and rate-limit waits (see server/modelFallback.ts).
+const generateContentWithFallback = createModelFallback({
+  callModel: (params, model) => ai.models.generateContent({ ...params, model }),
+});
 
 // Health check endpoint
 app.get('/api/health', (req: Request, res: Response) => {
