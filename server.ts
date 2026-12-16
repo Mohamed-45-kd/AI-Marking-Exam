@@ -4,7 +4,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import path from 'path';
 import dotenv from 'dotenv';
 import { runMarkingAgent } from './server/markingAgent';
-import { createModelFallback } from './server/modelFallback';
+import { createModelFallback, withThinkingFallback } from './server/modelFallback';
 import { ApprovedPaperError, buildApprovedPaper, createApprovedPaperSender } from './server/approvedPaper';
 
 dotenv.config();
@@ -23,13 +23,13 @@ const ai = new GoogleGenAI({
     headers: {
       'User-Agent': 'aistudio-build',
     },
-    timeout: 45000, // 45 seconds per request: reading a photo can be slow when the model is busy
+    timeout: 45000, // default per request; marking calls set their own (see server/modelFallback.ts)
   },
 });
 
 // Calls Gemini with retries, model fallback and rate-limit waits (see server/modelFallback.ts).
 const generateContentWithFallback = createModelFallback({
-  callModel: (params, model) => ai.models.generateContent({ ...params, model }),
+  callModel: withThinkingFallback((params, model) => ai.models.generateContent({ ...params, model })),
 });
 
 // Passes approved papers to n8n. Null when the two N8N_ variables are not set.

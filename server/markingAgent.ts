@@ -80,6 +80,13 @@ export interface RunMarkingAgentOptions {
 }
 
 const BLANK_ANSWER = '[No response provided / Blank]';
+// Less thinking makes every step much faster. Reading stays careful because uncertain answers
+// are re-read and checked in the review, and the teacher approves every mark.
+const FAST_THINKING = { thinkingLevel: 'LOW' };
+// When to ask a second model if the first is slow, and the longest one model may take (see modelFallback.ts).
+const WHOLE_SHEET_TIMING = { hedgeAfterMs: 25_000, timeoutMs: 50_000 };
+const ONE_ANSWER_TIMING = { hedgeAfterMs: 12_000, timeoutMs: 30_000 };
+const TEXT_STEP_TIMING = { hedgeAfterMs: 10_000, timeoutMs: 25_000 };
 const ILLEGIBLE = '[Illegible / Unreadable]';
 
 // ---------------------------------------------------------------------------
@@ -114,7 +121,8 @@ Rules:
 - Never guess unreadable handwriting. If a re-read is still illegible, flag it.
 - Never award more than a question's maximum marks.
 - Feedback is for the student: 1-2 encouraging sentences in English.
-- Be efficient: call several tools in one turn when they are independent. Do not re-check answers that are clearly fine.`;
+- Be fast: call several tools in one turn when they are independent. Do not re-check answers that are clearly fine.
+- When your last confirm_mark or flag_for_teacher calls are ready, call finish in that same turn.`;
 
 const REREAD_PROMPT = `You are re-reading ONE answer on a student's handwritten answer sheet.
 Look only at the answer to the requested question. Transcribe exactly what the student wrote, including every line of working, crossed-out text (mark it as ~~struck~~), units and symbols.
@@ -333,7 +341,9 @@ Inspect the attached student answer sheet photo. Extract the student name, evalu
       temperature: 0.1,
       responseMimeType: 'application/json',
       responseSchema: FIRST_PASS_SCHEMA,
+      thinkingConfig: FAST_THINKING,
     },
+    timing: WHOLE_SHEET_TIMING,
   });
   const firstPass = parseJsonResponse(firstResponse?.text);
   const drafted: any[] = Array.isArray(firstPass.markedQuestions) ? firstPass.markedQuestions : [];
@@ -427,7 +437,8 @@ Review the draft now using your tools.`,
               { text: `Re-read the answer to Question ${q.questionNumber}: "${q.questionText}".\nThe first pass transcribed it as: ${q.transcribedAnswer}` },
             ],
           },
-          config: { systemInstruction: REREAD_PROMPT, temperature: 0, responseMimeType: 'application/json', responseSchema: REREAD_SCHEMA },
+          config: { systemInstruction: REREAD_PROMPT, temperature: 0, responseMimeType: 'application/json', responseSchema: REREAD_SCHEMA, thinkingConfig: FAST_THINKING },
+          timing: ONE_ANSWER_TIMING,
         });
         const out = parseJsonResponse(res?.text);
         const level = normalizeConfidence(out.legibility);
@@ -448,7 +459,8 @@ Review the draft now using your tools.`,
         const answer = String(args.transcribedAnswer || q.transcribedAnswer);
         const res = await generate({
           contents: `${describeScheme(sq)}\n\nStudent's answer:\n${answer}`,
-          config: { systemInstruction: CHECK_PROMPT, temperature: 0, responseMimeType: 'application/json', responseSchema: CHECK_SCHEMA },
+          config: { systemInstruction: CHECK_PROMPT, temperature: 0, responseMimeType: 'application/json', responseSchema: CHECK_SCHEMA, thinkingConfig: FAST_THINKING },
+          timing: TEXT_STEP_TIMING,
         });
         const out = parseJsonResponse(res?.text);
         const suggested = clampMarks(out.suggestedMarks, q.maxMarks);
@@ -532,7 +544,8 @@ Review the draft now using your tools.`,
     for (let turn = 0; turn < maxTurns && !finished; turn++) {
       const res = await generate({
         contents,
-        config: { systemInstruction: REVIEW_PROMPT, temperature: 0.1, tools: [{ functionDeclarations: TOOL_DECLARATIONS }] },
+        config: { systemInstruction: REVIEW_PROMPT, temperature: 0.1, tools: [{ functionDeclarations: TOOL_DECLARATIONS }], thinkingConfig: FAST_THINKING },
+        timing: TEXT_STEP_TIMING,
       });
       const calls: any[] = res?.functionCalls || [];
       const modelContent = res?.candidates?.[0]?.content;
