@@ -90,6 +90,8 @@ export interface StudentSubmission {
   status: 'ai_draft' | 'teacher_approved' | 'flagged';
   markedAt: string;
   reviewedAt?: string;
+  /** When this approved version was sent to the follow-up workflow (n8n). Cleared by any later edit. */
+  followUpSentAt?: string;
   teacherSignature?: string;
 }
 

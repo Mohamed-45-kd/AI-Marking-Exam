@@ -43,6 +43,7 @@ I teach in Somaliland myself, so this project comes from a problem I face every 
 - **Confidence flags:** each answer is rated high / medium / low confidence; illegible handwriting is flagged for the teacher, never guessed.
 - **Teacher review and override:** AI suggests, the teacher decides.
 - **AI marking-scheme generator:** create a scheme from a topic or notes.
+- **Follow-up after approval (optional, n8n):** once the teacher approves a paper, n8n adds it to a Google Sheets class register. If the student is below the pass mark, it drafts a message to the parent and sends it only after the teacher approves it by email. See [n8n/README.md](n8n/README.md).
 - **Class Insights:** roster with scores, pass / needs-support filters.
 - **Audio feedback:** feedback can be read aloud to students (Gemini TTS, with browser speech as fallback).
 - **PDF reports and printable student slips.**
@@ -56,6 +57,7 @@ I teach in Somaliland myself, so this project comes from a problem I face every 
 | AI | Google Gemini API via `@google/genai` |
 | PDF | jsPDF |
 | Storage | Browser `localStorage` (no server database) |
+| Automation (optional) | n8n, with Google Sheets and Gmail |
 | Hosting | Render (Web Service) |
 | Built with | Google AI Studio (AI-assisted development) |
 
@@ -92,7 +94,7 @@ AI is the core of the product: a multimodal model reads handwriting and reasons 
 - **No guessing:** unclear handwriting is flagged instead of invented.
 - **Correct totals:** arithmetic is done in code, not by the AI.
 - **API key stays on the server:** the Gemini key is read from an environment variable on the backend and is never sent to the browser or committed to the repo.
-- **Minimal data:** results are stored only in the teacher's own browser; no student data is kept on a server.
+- **Minimal data:** results are stored only in the teacher's own browser, and Saxe's server keeps no student data. If the optional n8n follow-up is switched on, approved results (name, ID, marks, topics and feedback, never the photo) also go to your n8n, Google Sheets, Gmail and Gemini accounts.
 
 ## Known limitations
 
@@ -124,6 +126,7 @@ Never commit your real `.env` file. It is already in `.gitignore`.
 - Build command: `npm install && npm run build`
 - Start command: `npm start`
 - Environment variables: `NODE_ENV=production`, `GEMINI_API_KEY=<your key>`
+- Optional, for the n8n follow-up: `N8N_WEBHOOK_URL` and `N8N_WEBHOOK_SECRET` ([setup guide](n8n/README.md))
 
 The app needs a running Node server (the AI calls are made server-side), so it is hosted on Render rather than a static host.
 

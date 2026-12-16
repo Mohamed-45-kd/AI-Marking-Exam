@@ -9,6 +9,7 @@ import { ProjectOverviewModal } from './components/ProjectOverviewModal';
 import { DEFAULT_EXAMS, INITIAL_SUBMISSIONS } from './data/sampleExams';
 import { Exam, StudentSubmission } from './types/exam';
 import { useClassBatch } from './hooks/useClassBatch';
+import { FollowUpState, sendFollowUp } from './utils/followUp';
 
 // Save submissions to localStorage. Photos take most of the space, so when the browser's
 // storage is full, drop the photos of the oldest papers first (their marks are kept).
@@ -109,18 +110,43 @@ export default function App() {
     setCurrentTab('review');
   };
 
-  // Handler when teacher modifies scores/feedback in MarkingStudio
+  // Handler when teacher modifies scores/feedback in MarkingStudio.
+  // An edited paper is no longer the version that was sent, so approving it again sends it again.
   const handleUpdateSubmission = (updated: StudentSubmission) => {
+    const edited = { ...updated, followUpSentAt: undefined };
     setSubmissions((prev) =>
-      prev.map((s) => (s.id === updated.id ? updated : s))
+      prev.map((s) => (s.id === updated.id ? edited : s))
     );
   };
 
+  // Follow-up workflow (n8n): papers being sent now, or that failed to send
+  const [followUps, setFollowUps] = useState<Record<string, FollowUpState>>({});
+
   // Handler when teacher approves & saves submission
-  const handleSaveAndApprove = (approvedSubmission: StudentSubmission) => {
+  const handleSaveAndApprove = async (approved: StudentSubmission) => {
     setSubmissions((prev) =>
-      prev.map((s) => (s.id === approvedSubmission.id ? approvedSubmission : s))
+      prev.map((s) => (s.id === approved.id ? approved : s))
     );
+
+    const exam = exams.find((e) => e.id === approved.examId);
+    if (!exam || approved.followUpSentAt || followUps[approved.id]?.status === 'sending') return;
+
+    const setFollowUp = (state?: FollowUpState) =>
+      setFollowUps(({ [approved.id]: _, ...rest }) => (state ? { ...rest, [approved.id]: state } : rest));
+
+    setFollowUp({ status: 'sending' });
+    try {
+      const sent = await sendFollowUp(approved, exam);
+      if (sent) {
+        // Skip this if the teacher edited the paper while it was being sent.
+        setSubmissions((prev) =>
+          prev.map((s) => (s === approved ? { ...s, followUpSentAt: new Date().toISOString() } : s))
+        );
+      }
+      setFollowUp();
+    } catch (error) {
+      setFollowUp({ status: 'failed', error: error instanceof Error ? error.message : 'The paper could not be sent.' });
+    }
   };
 
   // Handler to save or update exam scheme
@@ -179,6 +205,7 @@ export default function App() {
             exam={currentExam}
             onUpdateSubmission={handleUpdateSubmission}
             onSaveAndApprove={handleSaveAndApprove}
+            followUp={followUps[activeSubmission.id]}
             allSubmissions={examSubmissions}
             onSelectSubmission={(id) => setActiveSubmissionId(id)}
             onBackToScanner={() => setCurrentTab('scanner')}

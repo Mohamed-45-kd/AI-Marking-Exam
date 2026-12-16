@@ -5,6 +5,7 @@ import path from 'path';
 import dotenv from 'dotenv';
 import { runMarkingAgent } from './server/markingAgent';
 import { createModelFallback } from './server/modelFallback';
+import { ApprovedPaperError, buildApprovedPaper, createApprovedPaperSender } from './server/approvedPaper';
 
 dotenv.config();
 
@@ -31,12 +32,19 @@ const generateContentWithFallback = createModelFallback({
   callModel: (params, model) => ai.models.generateContent({ ...params, model }),
 });
 
+// Passes approved papers to n8n. Null when the two N8N_ variables are not set.
+const sendApprovedPaper = createApprovedPaperSender({
+  webhookUrl: process.env.N8N_WEBHOOK_URL,
+  secret: process.env.N8N_WEBHOOK_SECRET,
+});
+
 // Health check endpoint
 app.get('/api/health', (req: Request, res: Response) => {
   const hasKey = Boolean(process.env.GEMINI_API_KEY);
   res.json({
     status: 'ok',
     hasApiKey: hasKey,
+    hasFollowUp: Boolean(sendApprovedPaper),
     model: 'gemini-3.5-flash',
     timestamp: new Date().toISOString(),
   });
@@ -93,6 +101,24 @@ app.post('/api/mark-sheet', async (req: Request, res: Response) => {
     res.status(500).json({
       error: error?.message || 'An error occurred during AI exam marking. Please try again.',
     });
+  }
+});
+
+// Follow-up after the teacher approves a paper: hand it to n8n, if it is set up
+app.post('/api/approved-paper', async (req: Request, res: Response) => {
+  if (!sendApprovedPaper) {
+    return res.json({ status: 'not_configured' });
+  }
+  try {
+    await sendApprovedPaper(buildApprovedPaper(req.body));
+    res.json({ status: 'sent' });
+  } catch (error) {
+    if (error instanceof ApprovedPaperError) {
+      console.warn(`[Saxe n8n] ${error.message}`);
+      return res.status(error.httpStatus).json({ error: error.message });
+    }
+    console.error('Error in /api/approved-paper:', error);
+    res.status(500).json({ error: 'The paper could not be sent.' });
   }
 });
 
