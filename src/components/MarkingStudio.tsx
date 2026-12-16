@@ -2,18 +2,22 @@ import React, { useState } from 'react';
 import { 
   CheckCircle2, AlertTriangle, Volume2, ZoomIn, ZoomOut, 
   RotateCw, Plus, Minus, ChevronLeft, ChevronRight,
-  BookOpen, Sparkles, Check, HelpCircle, FileDown, Edit2, Bot
+  BookOpen, Sparkles, Check, HelpCircle, FileDown, Edit2, Bot,
+  Loader2, Send
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { StudentSubmission, MarkedQuestion, Exam } from '../types/exam';
 import { translations as t } from '../translations/i18n';
 import { downloadStudentPdf } from '../utils/pdfGenerator';
+import { FollowUpState } from '../utils/followUp';
 
 interface MarkingStudioProps {
   submission: StudentSubmission;
   exam: Exam;
   onUpdateSubmission: (updated: StudentSubmission) => void;
   onSaveAndApprove: (submission: StudentSubmission) => void;
+  /** Set while the approved paper is being sent to the follow-up workflow, or when that failed. */
+  followUp?: FollowUpState;
   allSubmissions: StudentSubmission[];
   onSelectSubmission: (id: string) => void;
   onBackToScanner: () => void;
@@ -24,6 +28,7 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
   exam,
   onUpdateSubmission,
   onSaveAndApprove,
+  followUp,
   allSubmissions,
   onSelectSubmission,
   onBackToScanner,
@@ -658,6 +663,32 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
               </div>
               <div className="font-bold text-slate-900 text-sm">
                 {submission.studentName} · {submission.totalScore} / {submission.maxScore} ({submission.percentage}%)
+              </div>
+              <div aria-live="polite" className="text-xs">
+                {followUp?.status === 'sending' ? (
+                  <span className="mt-1 inline-flex items-center gap-1.5 text-slate-600">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Sending to the class register…
+                  </span>
+                ) : followUp?.status === 'failed' ? (
+                  <span className="mt-1 flex items-start gap-1.5 text-amber-900">
+                    <AlertTriangle className="w-3.5 h-3.5 mt-0.5 text-amber-600 shrink-0" />
+                    <span>
+                      Approved, but not sent to the class register. {followUp.error}{' '}
+                      <button
+                        onClick={() => onSaveAndApprove(submission)}
+                        className="font-bold underline cursor-pointer"
+                      >
+                        Try again
+                      </button>
+                    </span>
+                  </span>
+                ) : submission.followUpSentAt ? (
+                  <span className="mt-1 inline-flex items-center gap-1.5 text-emerald-800">
+                    <Send className="w-3.5 h-3.5" />
+                    Sent to the class register
+                  </span>
+                ) : null}
               </div>
             </div>
 
