@@ -7,8 +7,9 @@
  *    the partial-credit rules, then confirm a mark or flag the answer for the teacher.
  * 3. Guardrails in code: marks are clamped to each question's maximum, totals are summed
  *    in code, illegible answers can only be flagged, a lowered mark (or a raised mark on
- *    handwriting that was not read clearly) is flagged for the teacher, and anything the
- *    agent left undecided is handled by a fixed rule.
+ *    handwriting that was not read clearly) is flagged for the teacher, anything the
+ *    agent left undecided is handled by a fixed rule, and an answer with scribbled or
+ *    crossed-out working is always flagged for the teacher to check against the photo.
  *
  * Nothing here is final: the teacher reviews and approves every mark in the app.
  */
@@ -97,7 +98,7 @@ const FIRST_PASS_PROMPT = `You are Saxe, a fair, highly attentive, and pedagogic
 Your role is to carefully inspect handwritten student examination/quiz papers and evaluate them against the teacher's official marking scheme.
 
 IMPORTANT PRINCIPLES:
-1. Handwriting recognition: Transcribe what the student wrote for each question as faithfully as possible, including lines of working.
+1. Handwriting recognition: Transcribe what the student wrote for each question as faithfully as possible, including lines of working. Show crossed-out working as [Crossed out: ...] and scribbled-over working as [Scribbled out], and never use confidence "high" for an answer with either.
 2. Unclear handwriting: NEVER guess unreadable handwriting. If text is blurry, illegible, or torn, transcribe it as "${ILLEGIBLE}", award 0 or minimal marks, set confidence to "low", and note in flagReason: "Handwriting is illegible, please review manually".
 3. Partial credit: If a student shows correct intermediate mathematical steps or a partially correct scientific definition/concept, award partial marks strictly up to the question maxMarks.
 4. Constructive feedback: For any lost marks (or to praise full marks), provide a short, 1-2 sentence explanation clarifying what was missing or why credit was given, written in clear, encouraging, student-friendly English.
@@ -125,7 +126,7 @@ Rules:
 - When your last confirm_mark or flag_for_teacher calls are ready, call finish in that same turn.`;
 
 const REREAD_PROMPT = `You are re-reading ONE answer on a student's handwritten answer sheet.
-Look only at the answer to the requested question. Transcribe exactly what the student wrote, including every line of working, crossed-out text (mark it as ~~struck~~), units and symbols.
+Look only at the answer to the requested question. Transcribe exactly what the student wrote, including every line of working, crossed-out text (mark it as ~~struck~~), scribbled-over working (write [Scribbled out]), units and symbols.
 Do not correct the student's mistakes. Never guess: write "${ILLEGIBLE}" for any part you cannot read.
 Rate legibility: "high" (every character is clear), "medium" (readable but some characters are ambiguous), "low" (key parts cannot be read).
 List each ambiguity you noticed, for example "the last digit could be 1 or 7".`;
@@ -292,9 +293,18 @@ Acceptable variations: ${q.acceptableVariations?.length ? q.acceptableVariations
 Partial credit guidance: ${q.partialCreditCriteria || 'Award partial marks for partial correctness or correct working'}`;
 }
 
+/**
+ * True when a transcription shows working the student scribbled or crossed out, or that could not
+ * be read. The teacher always checks these against the photo, whatever mark the agent proposes.
+ */
+export function hasObscuredWorking(text: string): boolean {
+  return /scribbl|crossed[\s-]*out|struck|~~|blacked[\s-]*out|smudg|obscured|illegible|unreadable/i.test(text || '');
+}
+
 /** Why an answer needs the agent's attention, or null if it looks clear-cut. */
 export function attentionReason(q: AgentQuestion): string | null {
   if (q.confidence === 'low') return 'low confidence reading';
+  if (hasObscuredWorking(q.transcribedAnswer)) return 'scribbled or crossed-out working';
   if (q.confidence === 'medium') return 'medium confidence';
   if (q.marksAwarded > 0 && q.marksAwarded < q.maxMarks) return 'partial marks';
   if (q.marksAwarded === 0 && !isBlank(q.transcribedAnswer) && q.transcribedAnswer !== ILLEGIBLE) {
@@ -391,6 +401,8 @@ Inspect the attached student answer sheet photo. Extract the student name, evalu
 
   // Latest legibility per question, from re-reads.
   const legibility = new Map<number, Confidence>();
+  // Latest re-read transcription per question.
+  const rereads = new Map<number, string>();
   const decided = new Set<number>();
   let summary = '';
 
@@ -443,6 +455,7 @@ Review the draft now using your tools.`,
         const out = parseJsonResponse(res?.text);
         const level = normalizeConfidence(out.legibility);
         legibility.set(q.questionNumber, level);
+        rereads.set(q.questionNumber, String(out.transcription || ''));
         const ambiguities: string[] = Array.isArray(out.ambiguities) ? out.ambiguities : [];
         addStep(
           'reread_answer',
@@ -613,6 +626,19 @@ Review the draft now using your tools.`,
       q.agentNote = `Not re-checked by the agent (${reason}); first-pass mark kept.`;
       addStep('guardrail', `The agent did not decide on this answer; the first-pass mark was kept.`, q.questionNumber);
     }
+  }
+
+  // ---- 4. Scribbled or crossed-out working always goes to the teacher --------
+  // Whatever the agent decided, the teacher checks the photo: a mark for working the agent could
+  // only partly see is never approved on its own. The proposed mark is kept as a suggestion.
+  for (const q of questions.values()) {
+    if (q.agentAction === 'flagged') continue;
+    if (!hasObscuredWorking(q.transcribedAnswer) && !hasObscuredWorking(rereads.get(q.questionNumber) || '')) continue;
+    q.agentAction = 'flagged';
+    q.confidence = 'low';
+    q.flagReason = `Part of the working is scribbled or crossed out. The agent suggests ${q.marksAwarded} / ${q.maxMarks}; please check the photo.`;
+    q.agentNote = q.flagReason;
+    addStep('guardrail', `Scribbled or crossed-out working, so it was flagged for the teacher (suggested ${q.marksAwarded} / ${q.maxMarks}).`, q.questionNumber);
   }
 
   if (!summary) {
