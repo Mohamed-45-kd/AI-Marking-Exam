@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { 
   Camera, Upload, Sparkles, AlertCircle, RefreshCw, CheckCircle2, 
   UserCheck, ArrowRight, FileDown, Check, User, Hash, Calendar, Phone, 
@@ -40,6 +40,14 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [progressStep, setProgressStep] = useState<number>(0);
+  const [elapsedSecs, setElapsedSecs] = useState(0);
+  useEffect(() => {
+    if (!isProcessing) return;
+    setElapsedSecs(0);
+    const started = Date.now();
+    const id = setInterval(() => setElapsedSecs(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(id);
+  }, [isProcessing]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedPresetIndex, setSelectedPresetIndex] = useState<number | null>(null);
   const [pdfDownloadedToast, setPdfDownloadedToast] = useState(false);
@@ -88,7 +96,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
   };
 
   // Load one of the realistic student answer sheet presets
-  const handleSelectPreset = (index: number) => {
+  const handleSelectPreset = async (index: number) => {
     const preset = SAMPLE_STUDENT_PRESETS[index];
     setSelectedPresetIndex(index);
     setErrorMessage(null);
@@ -105,6 +113,22 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
         ? 'Messy handwriting paper - low confidence flag check'
         : 'Regular class examination paper',
     });
+
+    if (preset.imageUrl) {
+      try {
+        const blob = await (await fetch(preset.imageUrl)).blob();
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+        setSelectedImage(dataUrl);
+      } catch {
+        setErrorMessage('Could not load the sample sheet. Please try again.');
+      }
+      return;
+    }
 
     // Generate high-resolution synthetic handwritten paper in English
     const dataUrl = generateSyntheticSheetDataUrl({
@@ -348,7 +372,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
                     className="flex-1 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-sm shadow-emerald-600/20 transition-all disabled:opacity-50 cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4 text-emerald-200" />
-                    <span>Start AI Grading</span>
+                    <span>Mark this paper</span>
                   </button>
                 </div>
               </div>
@@ -426,6 +450,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
           </div>
 
           {/* Quick Presets Bar */}
+          {SAMPLE_STUDENT_PRESETS.some((p) => p.examId === currentExam.id) && (
           <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
@@ -438,7 +463,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              {SAMPLE_STUDENT_PRESETS.map((preset, idx) => (
+              {SAMPLE_STUDENT_PRESETS.map((preset, idx) => preset.examId !== currentExam.id ? null : (
                 <button
                   key={preset.id}
                   onClick={() => handleSelectPreset(idx)}
@@ -458,6 +483,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
               ))}
             </div>
           </div>
+          )}
         </div>
 
         {/* Right Column: Student Details Intake & PDF Save Section */}
@@ -559,6 +585,14 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
                 />
               </div>
 
+            </div>
+
+            <details className="group border-t border-slate-100 pt-3">
+              <summary className="text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer select-none list-none flex items-center gap-1.5">
+                <span className="inline-block transition-transform group-open:rotate-90">›</span>
+                More details and PDF record (optional)
+              </summary>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs mt-3">
               {/* Guardian Contact */}
               <div className="sm:col-span-2">
                 <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1">
@@ -590,7 +624,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
             </div>
 
             {/* PDF Export Action Card */}
-            <div className="pt-3 border-t border-slate-100 space-y-3">
+            <div className="pt-3 mt-3 space-y-3">
               <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 flex items-start gap-2.5">
                 <FileDown className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
                 <div className="text-xs">
@@ -612,7 +646,12 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
                   <FileDown className="w-4 h-4 text-emerald-400" />
                   <span>Save Intake as PDF</span>
                 </button>
+              </div>
+            </div>
+            </details>
 
+            <div className="space-y-3">
+              <div className="flex flex-col sm:flex-row gap-2">
                 {selectedImage && (
                   <button
                     type="button"
@@ -621,7 +660,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
                     className="flex-1 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4 text-emerald-200" />
-                    <span>Grade Sheet with AI</span>
+                    <span>Mark this paper</span>
                   </button>
                 )}
               </div>
@@ -655,6 +694,9 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
               </h3>
               <p className="text-xs text-slate-500 mt-1">
                 Saxe marking agent · Google Gemini
+              </p>
+              <p className="mt-2 font-mono text-2xl font-bold text-emerald-700 tabular-nums" aria-live="off">
+                {Math.floor(elapsedSecs / 60)}:{String(elapsedSecs % 60).padStart(2, '0')}
               </p>
             </div>
 

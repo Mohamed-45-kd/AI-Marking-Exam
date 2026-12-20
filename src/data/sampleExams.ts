@@ -2,6 +2,23 @@ import { Exam, StudentSubmission } from '../types/exam';
 
 export const DEFAULT_EXAMS: Exam[] = [
   {
+    id: 'exam-maths-g8',
+    title: 'Grade 8 Maths Test',
+    subject: 'Mathematics',
+    gradeClass: 'Grade 8',
+    term: 'Term 1',
+    academicYear: '2026/2027',
+    passThreshold: 50,
+    createdAt: '2026-12-16',
+    questions: [
+      { id: 'm1', number: 1, questionText: 'Solve 3x + 5 = 20', questionType: 'math', correctAnswer: 'x = 5', maxMarks: 2, partialCreditCriteria: '1 mark for 3x = 15, 1 mark for x = 5', topic: 'Linear equations' },
+      { id: 'm2', number: 2, questionText: 'Find the area of a triangle with base 8 cm and height 5 cm', questionType: 'math', correctAnswer: 'A = 1/2 x 8 x 5 = 20 cm²', maxMarks: 4, partialCreditCriteria: '1 mark correct formula, 1 mark correct substitution, 1 mark correct answer 20, 1 mark correct units cm²', topic: 'Area' },
+      { id: 'm3', number: 3, questionText: 'Simplify 2(x + 4) - 3x', questionType: 'math', correctAnswer: '-x + 8', acceptableVariations: ['8 - x'], maxMarks: 3, partialCreditCriteria: '1 mark expanding brackets to 2x + 8, 1 mark collecting like terms, 1 mark final answer', topic: 'Algebra' },
+      { id: 'm4', number: 4, questionText: 'Work out 15% of 240', questionType: 'math', correctAnswer: '36', maxMarks: 3, partialCreditCriteria: '1 mark converting 15% to 0.15 or 15/100, 1 mark correct method, 1 mark answer 36', topic: 'Percentages' },
+      { id: 'm5', number: 5, questionText: 'Write 0.75 as a fraction in its simplest form', questionType: 'math', correctAnswer: '3/4', maxMarks: 2, partialCreditCriteria: '1 mark for an equivalent fraction such as 75/100, 1 mark for simplest form 3/4', topic: 'Fractions' },
+    ],
+  },
+  {
     id: 'exam-science-g8',
     title: 'General Science: Midterm Examination',
     subject: 'General Science',
@@ -112,7 +129,63 @@ export const DEFAULT_EXAMS: Exam[] = [
   },
 ];
 
-export const SAMPLE_STUDENT_PRESETS = [
+// Made-up students. Maths sheets are real photos of handwriting in public/samples; the others are drawn in the browser.
+export interface SamplePreset {
+  name: string;
+  id: string;
+  examId: string;
+  date: string;
+  handwritingStyle: 'neat' | 'average' | 'messy';
+  imageUrl?: string;
+  answers: { qNum: number; answer: string }[];
+}
+
+export const SAMPLE_STUDENT_PRESETS: SamplePreset[] = [
+  {
+    name: 'Abdi K.',
+    id: '8B-04',
+    examId: 'exam-maths-g8',
+    date: '16/12/2026',
+    handwritingStyle: 'neat' as const,
+    imageUrl: '/samples/abdi.jpg',
+    answers: [],
+  },
+  {
+    name: 'Hodan A.',
+    id: '8B-17',
+    examId: 'exam-maths-g8',
+    date: '16/12/2026',
+    handwritingStyle: 'messy' as const,
+    imageUrl: '/samples/hodan.jpg',
+    answers: [],
+  },
+  {
+    name: 'Nimco F.',
+    id: '8B-26',
+    examId: 'exam-maths-g8',
+    date: '16/12/2026',
+    handwritingStyle: 'neat' as const,
+    imageUrl: '/samples/nimco.jpg',
+    answers: [],
+  },
+  {
+    name: 'Sagal M.',
+    id: '8B-11',
+    examId: 'exam-maths-g8',
+    date: '16/12/2026',
+    handwritingStyle: 'average' as const,
+    imageUrl: '/samples/sagal.jpg',
+    answers: [],
+  },
+  {
+    name: 'Yusuf D.',
+    id: '8B-21',
+    examId: 'exam-maths-g8',
+    date: '16/12/2026',
+    handwritingStyle: 'average' as const,
+    imageUrl: '/samples/yusuf.jpg',
+    answers: [],
+  },
   {
     name: 'Amina Watson',
     id: 'ST-8041',

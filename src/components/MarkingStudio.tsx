@@ -458,6 +458,28 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
                 </button>
               </div>
 
+              {(() => {
+                const flagged = submission.markedQuestions.filter((q) => q.agentAction === 'flagged' && !q.isOverriddenByTeacher);
+                if (flagged.length === 0) return null;
+                return (
+                  <div className="mt-3 p-2.5 bg-amber-50 border border-amber-300 rounded-xl flex flex-wrap items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span className="text-xs font-bold text-amber-950">
+                      {flagged.length === 1 ? '1 answer needs your check:' : `${flagged.length} answers need your check:`}
+                    </span>
+                    {flagged.map((q) => (
+                      <button
+                        key={q.questionId}
+                        onClick={() => document.getElementById(`q-card-${q.questionId}`)?.scrollIntoView({ block: 'center' })}
+                        className="px-2 py-0.5 rounded-md bg-amber-200 hover:bg-amber-300 text-amber-950 text-xs font-bold cursor-pointer"
+                      >
+                        Q{q.questionNumber}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+
               {showAgentTrace && (
                 <ol className="mt-3 space-y-1.5 border-t border-indigo-200 pt-3">
                   {submission.agentTrace.map((s) => (
@@ -491,12 +513,16 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
             const isFullScore = q.marksAwarded === q.maxMarks;
             const isZero = q.marksAwarded === 0;
             const isLowConfidence = q.confidence === 'low';
+            const needsCheck = q.agentAction === 'flagged' && !q.isOverriddenByTeacher;
 
             return (
               <div
                 key={q.questionId}
-                className={`bg-white rounded-2xl p-5 border transition-all ${
-                  isLowConfidence
+                id={`q-card-${q.questionId}`}
+                className={`bg-white rounded-2xl p-5 border transition-all scroll-mt-24 ${
+                  needsCheck
+                    ? 'border-amber-400 bg-amber-50/30 shadow-sm ring-2 ring-amber-300'
+                    : isLowConfidence
                     ? 'border-amber-300 bg-amber-50/20 shadow-xs ring-1 ring-amber-200'
                     : 'border-slate-200 shadow-xs hover:border-slate-300'
                 }`}
@@ -523,6 +549,12 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-200 text-amber-950">
                         <AlertTriangle className="w-3 h-3 text-amber-700" />
                         {t.lowConfidence}
+                      </span>
+                    )}
+
+                    {needsCheck && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500 text-white uppercase tracking-wide">
+                        Needs your check
                       </span>
                     )}
 
