@@ -40,7 +40,12 @@ export default function App() {
   const [exams, setExams] = useState<Exam[]>(() => {
     const saved = localStorage.getItem('saxe_exams_en');
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* ignore */ }
+      try {
+        const savedExams: Exam[] = JSON.parse(saved);
+        // Add built-in exams that are new since this browser last saved its list.
+        const missing = DEFAULT_EXAMS.filter((d) => !savedExams.some((e) => e.id === d.id));
+        return [...missing, ...savedExams];
+      } catch (e) { /* ignore */ }
     }
     return DEFAULT_EXAMS;
   });
