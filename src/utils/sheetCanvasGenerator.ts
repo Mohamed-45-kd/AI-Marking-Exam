@@ -45,10 +45,10 @@ export function generateSyntheticSheetDataUrl(student: {
   ctx.lineTo(140, height - 40);
   ctx.stroke();
 
-  // School Examination Board Header Stamp
+  // Header
   ctx.fillStyle = '#1e3a8a';
   ctx.font = 'bold 16px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('REGIONAL EDUCATION BOARD · OFFICIAL EXAMINATION', 160, 60);
+  ctx.fillText('SAMPLE ANSWER SHEET', 160, 60);
   ctx.font = '13px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#475569';
   ctx.fillText('STUDENT HANDWRITTEN ANSWER SHEET', 160, 82);
@@ -120,7 +120,7 @@ export function generateSyntheticSheetDataUrl(student: {
 
   ctx.fillStyle = '#64748b';
   ctx.font = '12px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('Verified / Teacher Signature', width - 260, height - 50);
+  ctx.fillText('Teacher', width - 260, height - 50);
 
   return canvas.toDataURL('image/jpeg', 0.9);
 }

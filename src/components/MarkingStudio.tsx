@@ -80,6 +80,12 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
     });
   };
 
+  // Photos of this paper, one per page. Papers saved without their photos have none.
+  const pagePhotos = [submission.imageUri, ...(submission.extraPages || [])].filter(Boolean);
+  const [pageIndex, setPageIndex] = useState(0);
+  React.useEffect(() => setPageIndex(0), [submission.id]);
+  const shownPage = Math.min(pageIndex, Math.max(0, pagePhotos.length - 1));
+
   // Handle Feedback Text Edit
   const handleFeedbackChange = (questionId: string, newFeedback: string) => {
     const updatedQuestions = submission.markedQuestions.map((q) => {
@@ -111,13 +117,14 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
       downloadStudentPdf({
         studentDetails,
         exam,
-        imageUri: submission.imageUri,
+        imageUris: [submission.imageUri, ...(submission.extraPages || [])],
         markedQuestions: submission.markedQuestions,
         totalScore: submission.totalScore,
         maxScore: submission.maxScore,
         percentage: submission.percentage,
         overallImpression: submission.overallImpression,
         isGraded: true,
+        isApproved: submission.status === 'teacher_approved',
       });
 
       setPdfToast(true);
@@ -298,7 +305,7 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
           <button
             onClick={handleDownloadPdf}
             className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl flex items-center gap-1.5 transition-colors border border-slate-200 cursor-pointer shadow-2xs"
-            title="Download official graded PDF report card"
+            title="Save this paper’s marks as a PDF"
           >
             <FileDown className="w-4 h-4 text-emerald-700" />
             <span>Save as PDF</span>
@@ -360,7 +367,7 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
       {pdfToast && (
         <div className="p-3 bg-emerald-100 border border-emerald-300 rounded-xl text-emerald-900 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
           <Check className="w-4 h-4 text-emerald-700" />
-          <span>Official Graded Assessment PDF downloaded successfully!</span>
+          <span>PDF saved.</span>
         </div>
       )}
 
@@ -403,12 +410,29 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
             </div>
           </div>
 
+          {pagePhotos.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5 mb-3" role="group" aria-label="Pages of this paper">
+              {pagePhotos.map((_, i) => (
+                <button
+                  key={i}
+                  aria-pressed={i === shownPage}
+                  onClick={() => setPageIndex(i)}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg border cursor-pointer ${
+                    i === shownPage ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  Page {i + 1}
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Interactive Image Container */}
           <div className="relative rounded-xl overflow-auto bg-slate-950 max-h-[580px] flex items-center justify-center p-2 border border-slate-800">
-            {submission.imageUri ? (
+            {pagePhotos.length > 0 ? (
               <img
-                src={submission.imageUri}
-                alt="Student Answer Sheet"
+                src={pagePhotos[shownPage]}
+                alt={`Student answer sheet, page ${shownPage + 1}`}
                 style={{
                   transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
                   transformOrigin: 'center center',

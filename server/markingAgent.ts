@@ -68,10 +68,16 @@ export interface AgentResult {
   agentSummary: string;
 }
 
+/** One photo of an answer sheet page, as base64 without the data: prefix. */
+export interface PageImage {
+  data: string;
+  mimeType: string;
+}
+
 export interface RunMarkingAgentOptions {
   generate: GenerateFn;
-  imageBase64: string;
-  mimeType: string;
+  /** One photo per page of this student's paper, in page order. */
+  pages: PageImage[];
   scheme: MarkingScheme;
   /** Most model turns in the review loop. */
   maxTurns?: number;
@@ -301,6 +307,16 @@ export function hasObscuredWorking(text: string): boolean {
   return /scribbl|crossed[\s-]*out|struck|~~|blacked[\s-]*out|smudg|obscured|illegible|unreadable/i.test(text || '');
 }
 
+/**
+ * The photos as model input. With several pages, each photo is labelled so the model keeps their order
+ * and an answer that runs over a page break is read as one answer.
+ */
+export function pageParts(pages: PageImage[]): any[] {
+  const image = (p: PageImage) => ({ inlineData: { mimeType: p.mimeType, data: p.data } });
+  if (pages.length === 1) return [image(pages[0])];
+  return pages.flatMap((p, i) => [{ text: `Page ${i + 1} of ${pages.length}:` }, image(p)]);
+}
+
 /** Why an answer needs the agent's attention, or null if it looks clear-cut. */
 export function attentionReason(q: AgentQuestion): string | null {
   if (q.confidence === 'low') return 'low confidence reading';
@@ -318,9 +334,11 @@ export function attentionReason(q: AgentQuestion): string | null {
 // ---------------------------------------------------------------------------
 
 export async function runMarkingAgent(options: RunMarkingAgentOptions): Promise<AgentResult> {
-  const { generate, imageBase64, mimeType, scheme, maxTurns = 6, maxToolCalls = 16 } = options;
+  const { generate, pages, scheme, maxTurns = 6, maxToolCalls = 16 } = options;
+  if (pages.length === 0) throw new Error('At least one page photo is required.');
   const log = options.log || (() => {});
-  const imagePart = { inlineData: { mimeType, data: imageBase64 } };
+  const imageParts = pageParts(pages);
+  const severalPages = pages.length > 1;
   const schemeText = scheme.questions.map(describeScheme).join('\n\n');
 
   const trace: AgentStep[] = [];
@@ -333,7 +351,7 @@ export async function runMarkingAgent(options: RunMarkingAgentOptions): Promise<
   const firstResponse = await generate({
     contents: {
       parts: [
-        imagePart,
+        ...imageParts,
         {
           text: `Exam Title: ${scheme.title || 'Class Examination'}
 Subject: ${scheme.subject || 'General'}
@@ -342,7 +360,11 @@ Grade / Class: ${scheme.gradeClass || 'Secondary'}
 Marking Scheme:
 ${schemeText}
 
-Inspect the attached student answer sheet photo. Extract the student name, evaluate each question, award marks, write helpful feedback, and assess your recognition confidence.`,
+${
+            severalPages
+              ? `The ${pages.length} attached photos are the pages of ONE student's paper, in order. An answer can start on one page and continue on the next: read it as one answer. Return each question once, using every page.`
+              : 'Inspect the attached student answer sheet photo.'
+          } Extract the student name, evaluate each question, award marks, write helpful feedback, and assess your recognition confidence.`,
         },
       ],
     },
@@ -393,7 +415,7 @@ Inspect the attached student answer sheet photo. Extract the student name, evalu
   const maxTotal = [...questions.values()].reduce((s, q) => s + q.maxMarks, 0);
   addStep(
     'first_pass',
-    `Read the sheet and drafted marks for ${questions.size} questions (${Math.round(draftTotal * 10) / 10} / ${maxTotal}). ` +
+    `Read ${severalPages ? `all ${pages.length} pages` : 'the sheet'} and drafted marks for ${questions.size} questions (${Math.round(draftTotal * 10) / 10} / ${maxTotal}). ` +
       (needsAttention.length
         ? `${needsAttention.length} need attention: ${needsAttention.map((x) => `Q${x.q.questionNumber} (${x.reason})`).join(', ')}.`
         : 'All answers look clear-cut.'),
@@ -445,7 +467,7 @@ Review the draft now using your tools.`,
         const res = await generate({
           contents: {
             parts: [
-              imagePart,
+              ...imageParts,
               { text: `Re-read the answer to Question ${q.questionNumber}: "${q.questionText}".\nThe first pass transcribed it as: ${q.transcribedAnswer}` },
             ],
           },

@@ -50,7 +50,7 @@ export const translations = {
   teacherOverrideTip: 'Adjust marks up or down instantly:',
   markOverrideSuccess: 'Mark updated',
   approveAndSave: 'Approve & Save Mark',
-  approvedToast: 'Student answer sheet officially verified and approved!',
+  approvedToast: 'Marks approved and saved.',
   editFeedbackPlaceholder: 'Edit constructive explanation for student...',
   listenFeedback: 'Listen with Voice',
   playingAudio: 'Playing audio...',

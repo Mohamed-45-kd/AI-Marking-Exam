@@ -153,7 +153,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
         {
           studentDetails,
           exam: currentExam,
-          imageUri: selectedImage,
+          imageUris: [selectedImage],
           isGraded: false,
         },
         filename
@@ -187,7 +187,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
     const timeoutId = setTimeout(() => controller.abort(), MARKING_TIMEOUT_MS);
 
     try {
-      const result = await markSheet(selectedImage, currentExam, controller.signal);
+      const result = await markSheet([selectedImage], currentExam, controller.signal);
 
       clearTimeout(timer1);
       clearTimeout(timer2);
@@ -319,6 +319,9 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
           </button>
         </div>
       </div>
+      {mode !== 'class' && (
+        <p className="text-center text-xs text-slate-600">Exam with several pages? Use Whole class, even for one student.</p>
+      )}
 
       {mode === 'class' ? (
         <ClassBatchPanel batch={batch} exam={currentExam} onOpenSubmission={onOpenSubmission} />
@@ -499,7 +502,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
                     2. Student & Examination Details
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Collect and save intake data into an official PDF document
+                    Save the student’s details with the answer sheet as a PDF
                   </p>
                 </div>
               </div>
@@ -632,7 +635,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
                     Save as PDF Record
                   </span>
                   <p className="text-emerald-800 text-[11px] mt-0.5">
-                    Compiles student details, exam metadata, and the attached answer sheet image into an official downloadable PDF file.
+                    Puts the student details, exam details and answer sheet photo into one PDF file.
                   </p>
                 </div>
               </div>

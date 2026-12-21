@@ -4,6 +4,8 @@ import { GoogleGenAI, Type } from '@google/genai';
 import path from 'path';
 import dotenv from 'dotenv';
 import { runMarkingAgent } from './server/markingAgent';
+import { PageInputError, parsePages } from './server/pageInput';
+import { MAX_PHOTOS_PER_READ, readPages } from './server/pageReader';
 import { createModelFallback, withThinkingFallback } from './server/modelFallback';
 import { ApprovedPaperError, buildApprovedPaper, createApprovedPaperSender } from './server/approvedPaper';
 
@@ -50,30 +52,40 @@ app.get('/api/health', (req: Request, res: Response) => {
   });
 });
 
+// Most photos accepted for one student's paper.
+const MAX_PAGES_PER_PAPER = 12;
+
+// Reads who wrote each photographed page and which questions are on it, so the app can sort
+// a pile of photos into one paper per student. It does not mark anything.
+app.post('/api/read-pages', async (req: Request, res: Response) => {
+  try {
+    const pages = parsePages(req.body.pages, MAX_PHOTOS_PER_READ);
+    const questionNumbers = (Array.isArray(req.body.questionNumbers) ? req.body.questionNumbers : [])
+      .map(Number)
+      .filter(Number.isInteger);
+    res.json({ pages: await readPages({ generate: generateContentWithFallback, pages, questionNumbers }) });
+  } catch (error: any) {
+    if (error instanceof PageInputError) return res.status(400).json({ error: error.message });
+    console.error('Error in /api/read-pages:', error);
+    res.status(500).json({ error: error?.message || 'The photos could not be read. Please try again.' });
+  }
+});
+
 // AI Sheet Marking Endpoint
 app.post('/api/mark-sheet', async (req: Request, res: Response) => {
   try {
-    const { imageBase64, mimeType = 'image/jpeg', markingScheme } = req.body;
-
-    if (!imageBase64) {
-      return res.status(400).json({ error: 'Image data is required (imageBase64).' });
-    }
+    const { markingScheme } = req.body;
+    const pages = parsePages(req.body.pages, MAX_PAGES_PER_PAPER);
 
     if (!markingScheme || !markingScheme.questions || markingScheme.questions.length === 0) {
       return res.status(400).json({ error: 'Valid marking scheme with questions is required.' });
     }
 
-    // Clean base64 if data URI prefix is included
-    const cleanBase64 = imageBase64.includes(',')
-      ? imageBase64.split(',')[1]
-      : imageBase64;
-
     // Run the marking agent: first pass, then a review loop where the model
     // re-reads and re-checks uncertain answers and confirms or flags each one.
     const result = await runMarkingAgent({
       generate: generateContentWithFallback,
-      imageBase64: cleanBase64,
-      mimeType: mimeType || 'image/jpeg',
+      pages,
       scheme: markingScheme,
       log: (message) => console.log(`[Saxe Agent] ${message}`),
     });
@@ -97,6 +109,7 @@ app.post('/api/mark-sheet', async (req: Request, res: Response) => {
       evaluatedAt: new Date().toISOString(),
     });
   } catch (error: any) {
+    if (error instanceof PageInputError) return res.status(400).json({ error: error.message });
     console.error('Error in /api/mark-sheet:', error);
     res.status(500).json({
       error: error?.message || 'An error occurred during AI exam marking. Please try again.',

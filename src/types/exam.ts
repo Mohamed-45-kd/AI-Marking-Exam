@@ -77,7 +77,10 @@ export interface StudentSubmission {
   examinerName?: string;
   guardianContact?: string;
   notes?: string;
+  /** The photo of page 1. */
   imageUri: string;
+  /** Photos of page 2 onwards, for exams with several pages. */
+  extraPages?: string[];
   markedQuestions: MarkedQuestion[];
   totalScore: number;
   maxScore: number;

@@ -129,7 +129,7 @@ export const DEFAULT_EXAMS: Exam[] = [
   },
 ];
 
-// Made-up students. Maths sheets are real photos of handwriting in public/samples; the others are drawn in the browser.
+// Made-up students. Maths sheets are pictures in public/samples, drawn with a handwriting font; the others are drawn in the browser.
 export interface SamplePreset {
   name: string;
   id: string;

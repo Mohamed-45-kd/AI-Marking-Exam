@@ -4,6 +4,7 @@ import {
   AlertTriangle, XCircle, Clock, ArrowRight, Info,
 } from 'lucide-react';
 import { Exam } from '../types/exam';
+import { PageSorterPanel } from './PageSorterPanel';
 import { BATCH_CONCURRENCY, BatchItem, ClassBatch } from '../hooks/useClassBatch';
 
 interface ClassBatchPanelProps {
@@ -21,6 +22,8 @@ export const ClassBatchPanel: React.FC<ClassBatchPanelProps> = ({ batch, exam, o
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [, setTick] = useState(0);
+  // Stay on the page sorter if photos are waiting there.
+  const [severalPages, setSeveralPages] = useState(() => batch.sorter.photos.length > 0);
   const { items, counts, running, preparing } = batch;
 
   // Re-render every second while papers are marking, so the timers move.
@@ -48,8 +51,28 @@ export const ClassBatchPanel: React.FC<ClassBatchPanelProps> = ({ batch, exam, o
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700">
+        <span className="font-semibold">Each student’s exam has</span>
+        <div className="inline-flex bg-white border border-slate-200 rounded-xl p-1" role="group" aria-label="Pages in each exam">
+          {[false, true].map((several) => (
+            <button
+              key={String(several)}
+              aria-pressed={severalPages === several}
+              onClick={() => setSeveralPages(several)}
+              className={`px-3.5 py-1.5 font-bold rounded-lg cursor-pointer ${
+                severalPages === several ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {several ? 'Several pages' : 'One page'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {severalPages && <PageSorterPanel sorter={batch.sorter} exam={exam} />}
+
       {/* Upload */}
-      <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs">
+      <div className={`${severalPages ? 'hidden ' : ''}bg-white rounded-2xl p-5 border border-slate-200 shadow-xs`}>
         <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
           <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
             <Users className="w-4 h-4 text-emerald-600" />
@@ -199,7 +222,7 @@ const BatchRow: React.FC<{
   return (
     <li className="flex items-center gap-3 px-3 py-2.5 bg-white text-xs">
       <span className="w-6 text-right text-slate-400 font-mono shrink-0">{index + 1}</span>
-      <img src={item.imageDataUrl} alt="" className="w-9 h-12 object-cover rounded border border-slate-200 bg-slate-100 shrink-0" />
+      <img src={item.pages[0]} alt="" className="w-9 h-12 object-cover rounded border border-slate-200 bg-slate-100 shrink-0" />
 
       <div className="flex-1 min-w-0">
         <div className="font-semibold text-slate-800 truncate">{item.studentName || item.fileName}</div>
@@ -225,7 +248,12 @@ const BatchRow: React.FC<{
             </span>
           )}
         </div>
-        {item.studentName && <div className="text-[10px] text-slate-400 truncate">{item.fileName}</div>}
+        {(item.studentName || item.pages.length > 1) && (
+          <div className="text-[10px] text-slate-500 truncate">
+            {item.pages.length > 1 && `${item.pages.length} pages · `}
+            {item.fileName}
+          </div>
+        )}
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">

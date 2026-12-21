@@ -17,7 +17,7 @@ function saveSubmissions(submissions: StudentSubmission[]) {
   // submissions are newest first; keep photos for the newest `keep` papers, halving until it fits.
   let keep = submissions.length;
   while (true) {
-    const toSave = submissions.map((s, i) => (i < keep ? s : { ...s, imageUri: '' }));
+    const toSave = submissions.map((s, i) => (i < keep ? s : { ...s, imageUri: '', extraPages: undefined }));
     try {
       localStorage.setItem('saxe_submissions_en', JSON.stringify(toSave));
       if (keep < submissions.length) {
@@ -243,6 +243,7 @@ export default function App() {
             submissions={submissions}
             exam={currentExam}
             onBack={() => setCurrentTab('insights')}
+            onReview={openSubmission}
           />
         )}
       </main>
