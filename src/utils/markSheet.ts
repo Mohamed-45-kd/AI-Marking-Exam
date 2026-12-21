@@ -64,17 +64,22 @@ export interface MarkSheetResult {
   agentSummary?: string;
 }
 
-/** Send one answer sheet to the marking agent and return its result. Throws with a readable message on failure. */
-export async function markSheet(imageDataUrl: string, exam: Exam, signal?: AbortSignal): Promise<MarkSheetResult> {
-  const optimizedImage = await downscaleImageForUpload(imageDataUrl);
-  const response = await fetch('/api/mark-sheet', {
+/** Send one paper (one photo per page, in order) to the marking agent. Throws with a readable message on failure. */
+export async function markSheet(pageDataUrls: string[], exam: Exam, signal?: AbortSignal): Promise<MarkSheetResult> {
+  const pages = await Promise.all(pageDataUrls.map((url) => downscaleImageForUpload(url)));
+  return postJson('/api/mark-sheet', { pages, markingScheme: exam }, 'Marking failed', signal);
+}
+
+/** POST JSON and return the reply, or throw the server's own error message. */
+export async function postJson<T>(url: string, body: unknown, failure: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ imageBase64: optimizedImage, mimeType: 'image/jpeg', markingScheme: exam }),
+    body: JSON.stringify(body),
     signal,
   });
   if (!response.ok) {
-    let message = `Marking failed (HTTP ${response.status}).`;
+    let message = `${failure} (HTTP ${response.status}).`;
     try {
       const errorData = await response.json();
       if (errorData?.error) message = errorData.error;

@@ -4,31 +4,34 @@ import { StudentDetails, Exam, MarkedQuestion, StudentSubmission } from '../type
 interface GeneratePdfOptions {
   studentDetails: StudentDetails;
   exam: Exam;
-  imageUri?: string | null;
+  /** Photos of the answer sheet, one per page. */
+  imageUris?: (string | null | undefined)[];
   markedQuestions?: MarkedQuestion[];
   totalScore?: number;
   maxScore?: number;
   percentage?: number;
   overallImpression?: string;
   isGraded?: boolean;
+  /** False for a draft: the PDF then says the marks are not approved and has no teacher sign-off. */
+  isApproved?: boolean;
 }
 
 /**
- * Generates an official, beautifully structured PDF document
- * with examination board styling, student metadata, embedded answer sheet,
- * question breakdown, and signature block.
+ * Generates a PDF record: student details, question breakdown and the answer sheet photos.
+ * Marks the teacher has not approved are labelled as a draft.
  */
 export function generateStudentSheetPdf(options: GeneratePdfOptions): jsPDF {
   const {
     studentDetails,
     exam,
-    imageUri,
+    imageUris = [],
     markedQuestions,
     totalScore,
     maxScore,
     percentage,
     overallImpression,
     isGraded = false,
+    isApproved = false,
   } = options;
 
   const doc = new jsPDF({
@@ -54,12 +57,12 @@ export function generateStudentSheetPdf(options: GeneratePdfOptions): jsPDF {
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
-  doc.text('OFFICIAL EXAMINATION BOARD · STUDENT RECORD', margin + 6, margin + 8);
+  doc.text('STUDENT EXAM RECORD', margin + 6, margin + 8);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(203, 213, 225); // slate-300
-  doc.text('SAXE AI EXAM MARKER SYSTEM · VERIFIED ASSESSMENT DOCKET', margin + 6, margin + 14);
+  doc.text(!isGraded ? 'Saxe · AI exam marker' : isApproved ? 'Marked with Saxe, checked by the teacher' : 'DRAFT MARKS: NOT APPROVED BY THE TEACHER YET', margin + 6, margin + 14);
 
   const docTypeLabel = isGraded ? 'ASSESSMENT & GRADE REPORT' : 'EXAM INTAKE & ANSWER SHEET';
   doc.setFont('helvetica', 'bold');
@@ -221,9 +224,10 @@ export function generateStudentSheetPdf(options: GeneratePdfOptions): jsPDF {
   }
 
   // Answer Sheet Image Section
-  if (imageUri) {
-    // If not much space left, start a new page for clean presentation
-    if (currentY > pageHeight - 110) {
+  const pages = imageUris.filter((uri): uri is string => Boolean(uri));
+  pages.forEach((uri, i) => {
+    // The first photo shares the page with the marks if there is room; every other photo gets its own page.
+    if (i > 0 || currentY > pageHeight - 110) {
       doc.addPage();
       currentY = margin + 10;
     }
@@ -233,23 +237,25 @@ export function generateStudentSheetPdf(options: GeneratePdfOptions): jsPDF {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(30, 41, 59);
-    doc.text('ATTACHED STUDENT HANDWRITTEN ANSWER SHEET IMAGE', margin + 3, currentY + 4);
-
+    doc.text(
+      pages.length > 1 ? `STUDENT ANSWER SHEET: PAGE ${i + 1} OF ${pages.length}` : 'STUDENT ANSWER SHEET',
+      margin + 3,
+      currentY + 4,
+    );
     currentY += 7;
 
     try {
-      const maxImgHeight = Math.min(130, pageHeight - currentY - 32);
-      const imgWidth = contentWidth;
-      const imgHeight = maxImgHeight;
-
-      doc.setDrawColor(203, 213, 225);
-      doc.rect(margin, currentY, imgWidth, imgHeight);
-      doc.addImage(imageUri, 'JPEG', margin + 1, currentY + 1, imgWidth - 2, imgHeight - 2, undefined, 'FAST');
+      // Fit the photo in the space that is left without stretching it.
+      const { width, height } = doc.getImageProperties(uri);
+      const scale = Math.min(contentWidth / width, (pageHeight - currentY - 32) / height);
+      const imgWidth = width * scale;
+      const imgHeight = height * scale;
+      doc.addImage(uri, margin + (contentWidth - imgWidth) / 2, currentY, imgWidth, imgHeight, undefined, 'FAST');
       currentY += imgHeight + 6;
     } catch (e) {
       console.warn('Could not render image inside PDF:', e);
     }
-  }
+  });
 
   // Footer: Signatures and Verification
   if (currentY > pageHeight - 25) {
@@ -268,7 +274,11 @@ export function generateStudentSheetPdf(options: GeneratePdfOptions): jsPDF {
 
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
-  doc.text(`Examiner Signature: ${studentDetails.examinerName || 'Mohamed Weli Jama (Mohaan)'}`, pageWidth - margin, pageHeight - 17, { align: 'right' });
+  if (isGraded && !isApproved) {
+    doc.text('DRAFT: not approved by the teacher', pageWidth - margin, pageHeight - 17, { align: 'right' });
+  } else if (studentDetails.examinerName) {
+    doc.text(`Teacher: ${studentDetails.examinerName}`, pageWidth - margin, pageHeight - 17, { align: 'right' });
+  }
 
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(7);

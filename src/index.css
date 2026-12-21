@@ -11,6 +11,27 @@
 }
 
 @media print {
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+  main {
+    padding: 0 !important;
+  }
+  .print-area {
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  /* One A4 sheet of small slips per printed page. */
+  .slip-page {
+    border: 0 !important;
+    break-inside: avoid;
+    break-after: page;
+  }
+  .slip-page:last-child {
+    break-after: auto;
+  }
   .no-print {
     display: none !important;
   }

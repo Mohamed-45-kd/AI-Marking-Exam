@@ -3,19 +3,36 @@ import { Printer, ArrowLeft, CheckCircle2, School, FileDown, Check } from 'lucid
 import { StudentSubmission, Exam } from '../types/exam';
 import { translations as t } from '../translations/i18n';
 import { downloadStudentPdf } from '../utils/pdfGenerator';
+import { approvedForExam, slipsPerPage } from '../utils/slips';
+import { SmallSlips } from './SmallSlips';
+import { RedPenList } from './RedPenList';
+
+type SlipFormat = 'small' | 'list' | 'full';
+
+const FORMATS: { id: SlipFormat; label: string; hint: string }[] = [
+  { id: 'small', label: 'Small slips', hint: 'Cut out and staple to each paper' },
+  { id: 'list', label: 'Red-pen list', hint: 'Copy the marks onto the papers yourself' },
+  { id: 'full', label: 'Full reports', hint: 'One detailed report for each student' },
+];
 
 interface PrintSlipsProps {
   submissions: StudentSubmission[];
   exam: Exam;
   onBack: () => void;
+  /** Open the first paper that still needs approval. */
+  onReview: (submissionId: string) => void;
 }
 
 export const PrintSlips: React.FC<PrintSlipsProps> = ({
   submissions,
   exam,
   onBack,
+  onReview,
 }) => {
-  const examSubmissions = submissions.filter((s) => s.examId === exam.id);
+  // Marks are drafts until the teacher approves them, so only approved papers are shown here.
+  const approved = approvedForExam(submissions, exam.id);
+  const notApproved = submissions.filter((s) => s.examId === exam.id && s.status !== 'teacher_approved');
+  const [format, setFormat] = useState<SlipFormat>('small');
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
 
   const handlePrint = () => {
@@ -37,13 +54,14 @@ export const PrintSlips: React.FC<PrintSlipsProps> = ({
       downloadStudentPdf({
         studentDetails,
         exam,
-        imageUri: sub.imageUri,
+        imageUris: [sub.imageUri, ...(sub.extraPages || [])],
         markedQuestions: sub.markedQuestions,
         totalScore: sub.totalScore,
         maxScore: sub.maxScore,
         percentage: sub.percentage,
         overallImpression: sub.overallImpression,
         isGraded: true,
+        isApproved: true,
       });
 
       setDownloadToast(`Saved PDF for ${sub.studentName}`);
@@ -54,7 +72,7 @@ export const PrintSlips: React.FC<PrintSlipsProps> = ({
   };
 
   return (
-    <div className="max-w-5xl mx-auto py-6 px-4 space-y-6">
+    <div className="print-area max-w-5xl mx-auto py-6 px-4 space-y-6">
       {/* Controls Bar (Hidden during print) */}
       <div className="no-print bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -69,7 +87,7 @@ export const PrintSlips: React.FC<PrintSlipsProps> = ({
               {t.navPrintSlips}: {exam.title}
             </h2>
             <p className="text-xs text-slate-500">
-              Ready to print or save {examSubmissions.length} official student performance slips
+              {approved.length} approved {approved.length === 1 ? 'paper' : 'papers'} ready to hand back
             </p>
           </div>
         </div>
@@ -77,10 +95,11 @@ export const PrintSlips: React.FC<PrintSlipsProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={handlePrint}
-            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+            disabled={approved.length === 0}
+            className="disabled:opacity-50 disabled:cursor-not-allowed px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
           >
             <Printer className="w-4 h-4" />
-            <span>Print All Slips</span>
+            <span>Print</span>
           </button>
         </div>
       </div>
@@ -92,9 +111,59 @@ export const PrintSlips: React.FC<PrintSlipsProps> = ({
         </div>
       )}
 
-      {/* Slips Container */}
+      {notApproved.length > 0 && (
+        <div className="no-print p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-900 text-xs flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <b>
+              {notApproved.length} {notApproved.length === 1 ? 'paper is' : 'papers are'} not approved yet
+            </b>{' '}
+            and left out. Approve the marks first, then they appear here.
+          </span>
+          <button
+            onClick={() => onReview(notApproved[0].id)}
+            className="px-3 py-1.5 bg-white hover:bg-amber-100 border border-amber-300 rounded-lg font-semibold cursor-pointer"
+          >
+            Review now
+          </button>
+        </div>
+      )}
+
+      {approved.length === 0 && (
+        <div className="no-print bg-white border border-slate-200 rounded-2xl p-10 text-center text-sm text-slate-600">
+          No approved papers for this exam yet.
+        </div>
+      )}
+
+      {approved.length > 0 && (
+        <div className="no-print flex flex-wrap items-center gap-3">
+          <div className="inline-flex bg-white border border-slate-200 rounded-xl p-1" role="group" aria-label="Slip format">
+            {FORMATS.map((f) => (
+              <button
+                key={f.id}
+                aria-pressed={format === f.id}
+                onClick={() => setFormat(f.id)}
+                className={`px-4 py-2 text-xs font-bold rounded-lg cursor-pointer ${
+                  format === f.id ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <span className="text-xs text-slate-600">
+            {FORMATS.find((f) => f.id === format)!.hint}
+            {format === 'small' && ` · ${Math.ceil(approved.length / slipsPerPage(exam.questions.length))} A4 page(s)`}
+          </span>
+        </div>
+      )}
+
+      {approved.length > 0 && format === 'small' && <SmallSlips submissions={approved} exam={exam} />}
+      {approved.length > 0 && format === 'list' && <RedPenList submissions={approved} exam={exam} />}
+
+      {/* Full reports */}
+      {format === 'full' && (
       <div className="space-y-8">
-        {examSubmissions.map((sub) => {
+        {approved.map((sub) => {
           const isPass = sub.percentage >= exam.passThreshold;
 
           return (
@@ -107,7 +176,7 @@ export const PrintSlips: React.FC<PrintSlipsProps> = ({
                 <div>
                   <div className="text-[11px] font-bold text-slate-600 uppercase tracking-widest flex items-center gap-1.5">
                     <School className="w-3.5 h-3.5 text-slate-800" />
-                    REGIONAL EDUCATION BOARD · OFFICIAL EXAMINATION REPORT
+                    Exam Report · {exam.subject}
                   </div>
                   <h3 className="text-xl font-black text-slate-900 mt-1">
                     {exam.title}
@@ -148,8 +217,8 @@ export const PrintSlips: React.FC<PrintSlipsProps> = ({
                     </div>
                   )}
                   <div>
-                    <span className="text-slate-500">Grading Authority: </span>
-                    <strong className="text-emerald-800">Saxe AI & Teacher Verified</strong>
+                    <span className="text-slate-500">Marking: </span>
+                    <strong className="text-emerald-800">Marked with Saxe, checked by the teacher</strong>
                   </div>
                 </div>
 
@@ -201,20 +270,21 @@ export const PrintSlips: React.FC<PrintSlipsProps> = ({
               <div className="mt-6 pt-4 border-t border-slate-200 flex justify-between items-center text-xs text-slate-600">
                 <div className="flex items-center gap-1.5 text-emerald-800 font-bold">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Saxe - AI Exam Marker (Mohamed Weli Jama)</span>
+                  <span>Saxe · AI Exam Marker</span>
                 </div>
 
                 <div className="text-right">
                   <div className="border-b border-slate-400 w-48 pb-1 mb-1 font-signature text-slate-800 font-serif italic text-center">
-                    {sub.teacherSignature || 'Mohamed Weli Jama (Mohaan)'}
+                    {sub.examinerName || sub.teacherSignature || '\u00a0'}
                   </div>
-                  <span className="text-[10px] text-slate-400 uppercase">Teacher Signature & Verification</span>
+                  <span className="text-[10px] text-slate-400 uppercase">Teacher</span>
                 </div>
               </div>
             </div>
           );
         })}
       </div>
+      )}
     </div>
   );
 };

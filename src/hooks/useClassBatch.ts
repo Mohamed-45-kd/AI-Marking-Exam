@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Exam, StudentSubmission } from '../types/exam';
 import { hasLowConfidence, markSheet, readImageFile } from '../utils/markSheet';
+import { PageSorter, usePageSorter } from './usePageSorter';
 
 /**
  * Marks a whole class of answer sheets in the background.
@@ -26,7 +27,11 @@ export type BatchItemStatus = 'waiting' | 'marking' | 'done' | 'failed';
 export interface BatchItem {
   id: string;
   fileName: string;
-  imageDataUrl: string;
+  /** Photos of this student's paper, one per page, in order. */
+  pages: string[];
+  /** Name and roll number the teacher confirmed while sorting pages. Empty: read them while marking. */
+  confirmedName?: string;
+  confirmedId?: string;
   exam: Exam; // the scheme chosen when the photo was added
   status: BatchItemStatus;
   startedAt?: number;
@@ -41,6 +46,8 @@ export interface BatchItem {
 }
 
 export interface ClassBatch {
+  /** Sorts the photos of a multi-page exam before they join the queue. */
+  sorter: PageSorter;
   items: BatchItem[];
   running: boolean;
   preparing: boolean;
@@ -74,8 +81,8 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), BATCH_PAPER_TIMEOUT_MS);
     try {
-      const result = await markSheet(item.imageDataUrl, item.exam, controller.signal);
-      const rawName = (result.detectedStudentName || '').trim();
+      const result = await markSheet(item.pages, item.exam, controller.signal);
+      const rawName = (item.confirmedName || result.detectedStudentName || '').trim();
       const detectedName = PLACEHOLDER_NAME.test(rawName) ? '' : rawName;
       const studentName = detectedName || fileBaseName(item.fileName) || 'Student';
       const flagged = hasLowConfidence(result);
@@ -84,15 +91,16 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
         examId: item.exam.id,
         studentName,
         nameNeedsCheck: !detectedName,
-        studentId: (result.detectedStudentId || '').trim(),
+        studentId: (item.confirmedId || result.detectedStudentId || '').trim(),
         gradeClass: item.exam.gradeClass,
         examDate: new Date().toISOString().split('T')[0],
         examinerName: '',
         guardianContact: '',
         notes: detectedName
-          ? `Marked with the class batch (photo: ${item.fileName}).`
+          ? `Marked with the class batch (${item.pages.length > 1 ? `${item.pages.length} pages, first photo` : 'photo'}: ${item.fileName}).`
           : `Marked with the class batch. No name was found on the sheet, so the photo's file name (${item.fileName}) was used. Please check it.`,
-        imageUri: item.imageDataUrl,
+        imageUri: item.pages[0],
+        ...(item.pages.length > 1 ? { extraPages: item.pages.slice(1) } : {}),
         markedQuestions: result.markedQuestions,
         totalScore: result.totalScore,
         maxScore: result.maxScore,
@@ -173,7 +181,7 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
           added.push({
             id: `batch_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
             fileName: file.name,
-            imageDataUrl,
+            pages: [imageDataUrl],
             exam,
             status: 'waiting',
           });
@@ -187,6 +195,22 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
     }
     return skipped;
   }, []);
+
+  const sorter = usePageSorter((papers, exam) =>
+    setItems((prev) => [
+      ...prev,
+      ...papers.map((paper) => ({
+        id: `batch_${paper.pages[0].id}`,
+        fileName: paper.pages[0].fileName,
+        pages: paper.pages.map((p) => p.dataUrl),
+        confirmedName: paper.studentName,
+        confirmedId: paper.studentId,
+        studentName: paper.studentName || undefined,
+        exam,
+        status: 'waiting' as const,
+      })),
+    ]),
+  );
 
   const retry = (id: string) => {
     update(id, { status: 'waiting', error: undefined });
@@ -203,6 +227,7 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
   };
 
   return {
+    sorter,
     items,
     running,
     preparing,
