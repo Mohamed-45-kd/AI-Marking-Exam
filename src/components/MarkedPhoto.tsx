@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Download, Share2 } from 'lucide-react';
 import type { MarkedQuestion } from '../types/exam';
-import { drawMarkedPage, markedFileName, markKind } from '../utils/markedPhoto';
+import { commentRows, drawMarkedPage, markedFileName, markKind } from '../utils/markedPhoto';
 
 interface MarkedPhotoProps {
   src: string;
@@ -13,34 +13,38 @@ interface MarkedPhotoProps {
   maxScore: number;
   studentName: string;
   approved: boolean;
+  /** Write the comments under the page. */
+  comments: boolean;
   imageStyle?: React.CSSProperties;
 }
 
 const SAY: Record<ReturnType<typeof markKind>, string> = { correct: 'tick', partial: 'part marks', incorrect: 'cross' };
 
 /** The student's page with a tick, cross or part-mark badge beside each answer, as the teacher's marks stand now. */
-export const MarkedPhoto: React.FC<MarkedPhotoProps> = ({ src, questions, photo, photoCount, totalScore, maxScore, studentName, approved, imageStyle }) => {
+export const MarkedPhoto: React.FC<MarkedPhotoProps> = ({ src, questions, photo, photoCount, totalScore, maxScore, studentName, approved, comments, imageStyle }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [ready, setReady] = useState(false);
+  const [loaded, setLoaded] = useState<{ src: string; image: HTMLImageElement } | null>(null);
+  const ready = loaded?.src === src;
   const [failed, setFailed] = useState(false);
   const [canShare, setCanShare] = useState(false);
 
   useEffect(() => {
     let live = true;
-    setReady(false);
     setFailed(false);
     const image = new Image();
-    image.onload = () => {
-      if (!live || !canvasRef.current) return;
-      drawMarkedPage(canvasRef.current, image, questions, { photo, photoCount, totalScore, maxScore });
-      setReady(true);
-    };
+    image.onload = () => live && setLoaded({ src, image });
     image.onerror = () => live && setFailed(true);
     image.src = src;
     return () => {
       live = false;
     };
-  }, [src, questions, photo, photoCount, totalScore, maxScore]);
+  }, [src]);
+
+  // Redrawn from the loaded photo, so it does not blink while the teacher types a comment.
+  useLayoutEffect(() => {
+    if (loaded?.src !== src || !canvasRef.current) return;
+    drawMarkedPage(canvasRef.current, loaded.image, questions, { photo, photoCount, totalScore, maxScore, comments });
+  }, [loaded, src, questions, photo, photoCount, totalScore, maxScore, comments]);
 
   useEffect(() => {
     try {
@@ -83,7 +87,8 @@ export const MarkedPhoto: React.FC<MarkedPhotoProps> = ({ src, questions, photo,
   const label =
     `Page ${photo} with the marks drawn on it` +
     (onThisPage.length ? `: ${onThisPage.map((q) => `Q${q.questionNumber} ${SAY[markKind(q)]} ${q.marksAwarded}/${q.maxMarks}`).join(', ')}` : '') +
-    (photo === 1 ? `. Total ${totalScore} / ${maxScore}.` : '.');
+    (photo === 1 ? `. Total ${totalScore} / ${maxScore}.` : '.') +
+    (comments && commentRows(questions, photo, photoCount).length ? ' The comments are written under the page.' : '');
 
   if (failed) return <div className="py-24 text-center text-slate-400 text-xs">This photo could not be opened.</div>;
 
