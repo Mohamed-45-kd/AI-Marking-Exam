@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, Save, Sparkles, BookOpen, Check } from 'lucide-react';
+import { Plus, Trash2, Save, Sparkles, BookOpen, Check, AlertTriangle } from 'lucide-react';
+import { ExamUploadPanel, ReadExamResult } from './ExamUploadPanel';
 import { Exam, QuestionScheme } from '../types/exam';
 import { translations as t } from '../translations/i18n';
 
@@ -23,6 +24,7 @@ export const ExamSchemeEditor: React.FC<ExamSchemeEditorProps> = ({
   const [aiTopicInput, setAiTopicInput] = useState('');
   const [showAiModal, setShowAiModal] = useState(false);
   const [saveToast, setSaveToast] = useState(false);
+  const [readNotice, setReadNotice] = useState<{ count: number; notes: string[] } | null>(null);
 
   // Sync formData when selectedExam changes
   React.useEffect(() => {
@@ -34,6 +36,9 @@ export const ExamSchemeEditor: React.FC<ExamSchemeEditorProps> = ({
   const handleQuestionUpdate = (index: number, field: keyof QuestionScheme, value: any) => {
     const updated = [...formData.questions];
     updated[index] = { ...updated[index], [field]: value };
+    // Editing the answer or the marks counts as the teacher's check.
+    if (field === 'correctAnswer' && updated[index].answerSource === 'suggested') updated[index].answerSource = undefined;
+    if (field === 'maxMarks') updated[index].marksGuessed = false;
     setFormData({ ...formData, questions: updated });
   };
 
@@ -85,8 +90,39 @@ export const ExamSchemeEditor: React.FC<ExamSchemeEditorProps> = ({
     setFormData(newExam);
   };
 
+  // A new exam from an uploaded paper and marking scheme, for the teacher to check and save.
+  const handleExamRead = (read: ReadExamResult) => {
+    setFormData({
+      id: `exam_${Date.now()}`,
+      title: read.title || 'Uploaded exam',
+      subject: read.subject || formData.subject,
+      gradeClass: read.gradeClass || formData.gradeClass,
+      term: formData.term,
+      academicYear: formData.academicYear,
+      passThreshold: formData.passThreshold || 50,
+      createdAt: new Date().toISOString(),
+      questions: read.questions.map((q) => ({
+        id: `q_up_${q.number}_${Date.now()}`,
+        number: q.number,
+        questionText: q.questionText,
+        questionType: q.questionType,
+        correctAnswer: q.correctAnswer,
+        maxMarks: q.maxMarks,
+        acceptableVariations: q.acceptableVariations,
+        partialCreditCriteria: q.partialCreditCriteria,
+        answerSource: q.answerSource,
+        marksGuessed: q.marksGuessed,
+      })),
+    });
+    setReadNotice({ count: read.questions.length, notes: read.notes });
+    setTimeout(() => document.getElementById('exam-details')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+
+  const toCheck = formData.questions.filter((q) => q.answerSource === 'suggested' || q.marksGuessed).length;
+
   // Save Exam
   const handleSave = () => {
+    setReadNotice(null);
     onSaveExam(formData);
     setSaveToast(true);
     setTimeout(() => setSaveToast(false), 2500);
@@ -169,6 +205,8 @@ export const ExamSchemeEditor: React.FC<ExamSchemeEditorProps> = ({
         </div>
       </div>
 
+      <ExamUploadPanel onRead={handleExamRead} />
+
       {/* Select Active Exam Pills */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
         {exams.map((ex) => (
@@ -187,7 +225,18 @@ export const ExamSchemeEditor: React.FC<ExamSchemeEditorProps> = ({
       </div>
 
       {/* Exam Details Form */}
-      <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-6">
+      <div id="exam-details" className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-6 scroll-mt-24">
+        {readNotice && (
+          <div role="status" className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1">
+            <p className="font-bold">
+              Saxe read {readNotice.count} question{readNotice.count === 1 ? '' : 's'}. Check them, then press Save. Nothing is saved yet.
+            </p>
+            {toCheck > 0 && <p>{toCheck} marked "Check" below: Saxe suggested the answer or chose the marks.</p>}
+            {readNotice.notes.map((n) => (
+              <p key={n} className="text-emerald-900/80">• {n}</p>
+            ))}
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="sm:col-span-2">
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
@@ -276,6 +325,12 @@ export const ExamSchemeEditor: React.FC<ExamSchemeEditorProps> = ({
                   <span className="text-xs font-bold text-slate-700">
                     Question {q.number}
                   </span>
+                  {(q.answerSource === 'suggested' || q.marksGuessed) && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-900 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-md">
+                      <AlertTriangle className="w-3 h-3" />
+                      Check {q.answerSource === 'suggested' && q.marksGuessed ? 'answer and marks' : q.answerSource === 'suggested' ? 'answer' : 'marks'}
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-3">
@@ -350,6 +405,9 @@ export const ExamSchemeEditor: React.FC<ExamSchemeEditorProps> = ({
         {/* Save Bar */}
         <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
           <div>
+            {!saveToast && toCheck > 0 && (
+              <span className="text-xs font-semibold text-amber-800">{toCheck} question{toCheck === 1 ? '' : 's'} still to check</span>
+            )}
             {saveToast && (
               <span className="text-xs font-bold text-emerald-700 flex items-center gap-1">
                 <Check className="w-4 h-4" />

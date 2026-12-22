@@ -9,6 +9,7 @@ import confetti from 'canvas-confetti';
 import { StudentSubmission, MarkedQuestion, Exam } from '../types/exam';
 import { translations as t } from '../translations/i18n';
 import { downloadStudentPdf } from '../utils/pdfGenerator';
+import { MarkedPhoto } from './MarkedPhoto';
 import { FollowUpState } from '../utils/followUp';
 
 interface MarkingStudioProps {
@@ -83,6 +84,7 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
   // Photos of this paper, one per page. Papers saved without their photos have none.
   const pagePhotos = [submission.imageUri, ...(submission.extraPages || [])].filter(Boolean);
   const [pageIndex, setPageIndex] = useState(0);
+  const [showMarks, setShowMarks] = useState(true);
   React.useEffect(() => setPageIndex(0), [submission.id]);
   const shownPage = Math.min(pageIndex, Math.max(0, pagePhotos.length - 1));
 
@@ -438,9 +440,30 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
             </div>
           )}
 
+          <label className="flex items-center gap-2 mb-2 text-xs font-semibold text-slate-700 cursor-pointer w-fit">
+            <input type="checkbox" checked={showMarks} onChange={(e) => setShowMarks(e.target.checked)} className="accent-emerald-600 w-4 h-4" />
+            Show ticks and crosses on the photo
+          </label>
+
           {/* Interactive Image Container */}
           <div className="relative rounded-xl overflow-auto bg-slate-950 max-h-[580px] flex items-center justify-center p-2 border border-slate-800">
-            {pagePhotos.length > 0 ? (
+            {pagePhotos.length > 0 && showMarks ? (
+              <MarkedPhoto
+                src={pagePhotos[shownPage]}
+                questions={submission.markedQuestions}
+                photo={shownPage + 1}
+                photoCount={pagePhotos.length}
+                totalScore={submission.totalScore}
+                maxScore={submission.maxScore}
+                studentName={submission.studentName}
+                approved={submission.status === 'teacher_approved'}
+                imageStyle={{
+                  transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
+                  transformOrigin: 'center center',
+                  transition: 'transform 0.15s ease-out',
+                }}
+              />
+            ) : pagePhotos.length > 0 ? (
               <img
                 src={pagePhotos[shownPage]}
                 alt={`Student answer sheet, page ${shownPage + 1}`}

@@ -57,6 +57,14 @@ export interface AgentQuestion {
   isOverriddenByTeacher: false;
   agentAction: AgentAction;
   agentNote: string;
+  /** Where the answer is written, for drawing the mark on the photo. Missing if the model did not say. */
+  answerLocation?: AnswerLocation;
+}
+
+/** Where an answer is written: the photo it is on (from 1) and its box, [ymin, xmin, ymax, xmax] from 0 to 1000. */
+export interface AnswerLocation {
+  photo: number;
+  box: [number, number, number, number];
 }
 
 export interface AgentResult {
@@ -113,6 +121,7 @@ IMPORTANT PRINCIPLES:
 5. Student identification: Detect student name and ID if written on the paper header. If absent, use "Student".
 6. Confidence: use "high" only when you read the answer clearly AND the mark is clear-cut. Use "medium" when either is uncertain.
 7. Marking format: Adhere strictly to the requested JSON schema.
+   For each answer, give answerPhoto and answerBox: a tight box around what the student wrote for that question (not the printed question), so the teacher's tick can be drawn beside it.
 8. Language: All transcription notes, impressions, and feedback MUST be in English.`;
 
 const REVIEW_PROMPT = `You are Saxe's marking agent. You already drafted marks for one student's handwritten answer sheet.
@@ -166,6 +175,12 @@ const FIRST_PASS_SCHEMA = {
           confidence: { type: Type.STRING, description: '"high", "medium", or "low"' },
           flagReason: { type: Type.STRING },
           feedback: { type: Type.STRING },
+          answerPhoto: { type: Type.INTEGER, description: 'Number of the photo the answer is written on, from 1' },
+          answerBox: {
+            type: Type.ARRAY,
+            items: { type: Type.NUMBER },
+            description: "Box around the student's written answer on that photo: [ymin, xmin, ymax, xmax], each from 0 to 1000",
+          },
         },
         required: ['questionNumber', 'transcribedAnswer', 'marksAwarded', 'maxMarks', 'confidence', 'feedback'],
       },
@@ -380,6 +395,24 @@ export function pageParts(pages: PageImage[]): any[] {
   return pages.flatMap((p, i) => [{ text: `Page ${i + 1} of ${pages.length}:` }, image(p)]);
 }
 
+/** The answer's place on the photos, if the model gave a usable one. A bad box is dropped, never guessed. */
+export function answerLocation(mq: any, photoCount: number): AnswerLocation | undefined {
+  const photo = photoCount === 1 && mq?.answerPhoto == null ? 1 : Number(mq?.answerPhoto);
+  if (!Number.isInteger(photo) || photo < 1 || photo > photoCount) return undefined;
+  const raw = mq?.answerBox;
+  if (!Array.isArray(raw) || raw.length !== 4) return undefined;
+  const box = raw.map(Number);
+  if (box.some((n) => !Number.isFinite(n) || n < 0 || n > 1000)) return undefined;
+  const [ymin, xmin, ymax, xmax] = box;
+  if (ymax <= ymin || xmax <= xmin) return undefined;
+  return { photo, box: [ymin, xmin, ymax, xmax] };
+}
+
+const withLocation = (mq: any, photoCount: number) => {
+  const location = answerLocation(mq, photoCount);
+  return location ? { answerLocation: location } : {};
+};
+
 /** Why an answer needs the agent's attention, or null if it looks clear-cut. */
 export function attentionReason(q: AgentQuestion): string | null {
   if (q.confidence === 'low') return 'low confidence reading';
@@ -467,6 +500,7 @@ ${
       isOverriddenByTeacher: false,
       agentAction: 'kept',
       agentNote: '',
+      ...(mq ? withLocation(mq, pages.length) : {}),
     });
   }
 
