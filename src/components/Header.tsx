@@ -1,4 +1,5 @@
 import React from 'react';
+import { InstallAppButton } from './InstallAppButton';
 import { CheckCircle2, Bot, Loader2, Users, Camera, Edit3, BarChart3, FileText, Printer, Clock } from 'lucide-react';
 import { translations as t } from '../translations/i18n';
 
@@ -40,6 +41,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           <div className="flex items-center gap-3">
+            <InstallAppButton />
             {batchProgress && (
               <button
                 onClick={onOpenBatch}
