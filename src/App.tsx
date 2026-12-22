@@ -1,3 +1,4 @@
+import { LessonStudio } from './components/LessonStudio';
 import React, { useState, useEffect } from 'react';
 import { Header } from './components/Header';
 import { PaperScanner } from './components/PaperScanner';
@@ -33,7 +34,7 @@ function saveSubmissions(submissions: StudentSubmission[]) {
 }
 
 export default function App() {
-  const [currentTab, setCurrentTab] = useState<'scanner' | 'review' | 'insights' | 'schemes' | 'print'>('scanner');
+  const [currentTab, setCurrentTab] = useState<'scanner' | 'review' | 'insights' | 'schemes' | 'print' | 'lesson'>('scanner');
   const [isOverviewOpen, setIsOverviewOpen] = useState(false);
 
   // Exams State (stored in localStorage)
@@ -235,6 +236,15 @@ export default function App() {
             selectedExamId={selectedExamId}
             onSelectExam={setSelectedExamId}
             onSaveExam={handleSaveExam}
+          />
+        )}
+
+        {currentTab === 'lesson' && (
+          <LessonStudio
+            onSaveQuizAsExam={(exam) => {
+              handleSaveExam(exam);
+              setCurrentTab('schemes');
+            }}
           />
         )}
 
