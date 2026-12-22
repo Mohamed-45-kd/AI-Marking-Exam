@@ -8,6 +8,10 @@ export interface QuestionScheme {
   acceptableVariations?: string[];
   partialCreditCriteria?: string;
   topic?: string;
+  /** Set when the answer was read from an upload: "suggested" means Saxe worked it out, so the teacher should check it. Cleared when the teacher edits the answer. */
+  answerSource?: 'scheme' | 'paper' | 'suggested';
+  /** True when no marks were printed and Saxe chose them. Cleared when the teacher edits the marks. */
+  marksGuessed?: boolean;
 }
 
 export interface Exam {
@@ -52,6 +56,8 @@ export interface MarkedQuestion {
   agentAction?: AgentAction;
   /** The agent's reason for its decision, shown to the teacher. */
   agentNote?: string;
+  /** Where the answer is written, for the ticks drawn on the photo: photo from 1, box [ymin, xmin, ymax, xmax] from 0 to 1000. */
+  answerLocation?: { photo: number; box: [number, number, number, number] };
 }
 
 /** The agent's final decision for one answer. */

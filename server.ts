@@ -4,7 +4,8 @@ import { GoogleGenAI, Type } from '@google/genai';
 import path from 'path';
 import dotenv from 'dotenv';
 import { runMarkingAgent } from './server/markingAgent';
-import { PageInputError, parsePages } from './server/pageInput';
+import { PageInputError, parseDocuments, parsePages } from './server/pageInput';
+import { MAX_EXAM_FILES, readExam } from './server/examReader';
 import { MAX_PHOTOS_PER_READ, readPages } from './server/pageReader';
 import { createModelFallback, withThinkingFallback } from './server/modelFallback';
 import { ApprovedPaperError, buildApprovedPaper, createApprovedPaperSender } from './server/approvedPaper';
@@ -50,6 +51,20 @@ app.get('/api/health', (req: Request, res: Response) => {
     model: 'gemini-3.5-flash',
     timestamp: new Date().toISOString(),
   });
+});
+
+// Reads an uploaded exam paper (and its marking scheme, if any) into questions, answers and marks.
+// The teacher checks them in the editor before saving.
+app.post('/api/read-exam', async (req: Request, res: Response) => {
+  try {
+    const examFiles = parseDocuments(req.body.examFiles, MAX_EXAM_FILES, 'exam paper');
+    const schemeFiles = parseDocuments(req.body.schemeFiles, MAX_EXAM_FILES, 'marking scheme', true);
+    res.json({ exam: await readExam({ generate: generateContentWithFallback, examFiles, schemeFiles }) });
+  } catch (error: any) {
+    if (error instanceof PageInputError) return res.status(400).json({ error: error.message });
+    console.error('Error in /api/read-exam:', error);
+    res.status(500).json({ error: error?.message || 'The exam could not be read. Please try again.' });
+  }
 });
 
 // Most photos accepted for one student's paper.
