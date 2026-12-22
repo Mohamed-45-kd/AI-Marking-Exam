@@ -44,6 +44,44 @@ export function placeMarks(questions: MarkedQuestion[], photo: number, width: nu
 export const unplacedQuestions = (questions: MarkedQuestion[], photoCount: number) =>
   questions.filter((q) => q.maxMarks > 0 && !(q.answerLocation && q.answerLocation.photo <= photoCount));
 
+/**
+ * The rows of the comments panel under a page: the answers on that page, plus on page 1 the ones with no place.
+ * An answer with a place but no comment is left out, because its badge is already on the photo.
+ */
+export function commentRows(questions: MarkedQuestion[], photo: number, photoCount: number) {
+  const unplaced = photo === 1 ? unplacedQuestions(questions, photoCount) : [];
+  return questions
+    .filter((q) => q.maxMarks > 0 && (unplaced.includes(q) || (q.answerLocation?.photo === photo && q.feedback?.trim())))
+    .sort((a, b) => a.questionNumber - b.questionNumber)
+    .map((q) => ({ question: q, comment: (q.feedback || '').trim() }));
+}
+
+/** Splits text into lines that fit, keeping the writer's own line breaks and cutting only words wider than a line. */
+export function wrapText(text: string, maxWidth: number, measure: (s: string) => number): string[] {
+  const lines: string[] = [];
+  for (const paragraph of text.split(/\r?\n/)) {
+    let line = '';
+    for (let word of paragraph.split(/\s+/).filter(Boolean)) {
+      if (line && measure(`${line} ${word}`) <= maxWidth) {
+        line = `${line} ${word}`;
+        continue;
+      }
+      if (line) lines.push(line);
+      while (measure(word) > maxWidth) {
+        const letters = Array.from(word);
+        let n = letters.length - 1;
+        while (n > 1 && measure(letters.slice(0, n).join('')) > maxWidth) n--;
+        if (n < 1) break;
+        lines.push(letters.slice(0, n).join(''));
+        word = letters.slice(n).join('');
+      }
+      line = word;
+    }
+    if (line) lines.push(line);
+  }
+  return lines;
+}
+
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
 
 function drawSymbol(ctx: CanvasRenderingContext2D, kind: MarkKind, x: number, y: number, r: number) {
@@ -92,21 +130,36 @@ export interface DrawOptions {
   maxScore: number;
   /** Longest side of the drawn page, so shared files stay small. */
   maxSide?: number;
+  /** Write each answer's comment in a panel under the page. */
+  comments?: boolean;
 }
 
 /** Draws the photo with a badge beside each answer, and on page 1 the total and any answers the agent could not place. */
 export function drawMarkedPage(canvas: HTMLCanvasElement, image: HTMLImageElement, questions: MarkedQuestion[], options: DrawOptions) {
-  const { photo, photoCount, totalScore, maxScore, maxSide = 2400 } = options;
+  const { photo, photoCount, totalScore, maxScore, maxSide = 2400, comments = false } = options;
   const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
   const width = Math.round(image.naturalWidth * scale);
   const pageHeight = Math.round(image.naturalHeight * scale);
   const r = Math.max(14, Math.round(width * 0.022));
-  const leftOver = photo === 1 ? unplacedQuestions(questions, photoCount) : [];
+  const ctx = canvas.getContext('2d')!;
+
+  // The comments panel lists the unplaced answers too, so the strip is only needed without it.
+  const textSize = Math.round(r * 0.95);
+  const lineHeight = Math.round(textSize * 1.4);
+  const textFont = `500 ${textSize}px "Plus Jakarta Sans", Arial, sans-serif`;
+  const textLeft = Math.round(r * 6.6);
+  ctx.font = textFont;
+  const rows = (comments ? commentRows(questions, photo, photoCount) : []).map((row) => {
+    const lines = wrapText(row.comment, width - textLeft - r, (s) => ctx.measureText(s).width);
+    return { ...row, lines, height: Math.max(1, lines.length) * lineHeight + Math.round(r * 0.8) };
+  });
+  const headHeight = Math.round(r * 2.6);
+  const panelHeight = rows.length ? headHeight + rows.reduce((sum, row) => sum + row.height, 0) + Math.round(r * 0.6) : 0;
+  const leftOver = photo === 1 && !panelHeight ? unplacedQuestions(questions, photoCount) : [];
   const stripHeight = leftOver.length ? Math.round(r * 3.4) : 0;
 
   canvas.width = width;
-  canvas.height = pageHeight + stripHeight;
-  const ctx = canvas.getContext('2d')!;
+  canvas.height = pageHeight + stripHeight + panelHeight;
   ctx.drawImage(image, 0, 0, width, pageHeight);
 
   for (const p of placeMarks(questions, photo, width, pageHeight, r)) {
@@ -139,6 +192,26 @@ export function drawMarkedPage(canvas: HTMLCanvasElement, image: HTMLImageElemen
       const label = `Q${q.questionNumber}  ${fmt(q.marksAwarded)}/${fmt(q.maxMarks)}`;
       x += pill(ctx, label, x, y, Math.round(r * 0.85), COLORS[kind], '#fff') + r * 0.5;
       if (x > width - r * 5) break;
+    }
+  }
+
+  if (panelHeight) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, pageHeight, width, panelHeight);
+    ctx.fillStyle = '#0b7a55';
+    ctx.fillRect(0, pageHeight, width, Math.max(3, Math.round(r * 0.18)));
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 ${Math.round(r * 1.05)}px "Plus Jakarta Sans", Arial, sans-serif`;
+    ctx.fillText('Comments', r, pageHeight + headHeight * 0.58);
+    let y = pageHeight + headHeight;
+    for (const { question: q, lines, height } of rows) {
+      const first = y + lineHeight / 2;
+      pill(ctx, `Q${q.questionNumber}  ${fmt(q.marksAwarded)}/${fmt(q.maxMarks)}`, r, first, Math.round(r * 0.85), COLORS[markKind(q)], '#fff');
+      ctx.font = textFont;
+      ctx.fillStyle = '#1e293b';
+      lines.forEach((line, i) => ctx.fillText(line, textLeft, first + i * lineHeight));
+      y += height;
     }
   }
 }

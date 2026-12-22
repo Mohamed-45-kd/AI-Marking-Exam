@@ -85,6 +85,7 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
   const pagePhotos = [submission.imageUri, ...(submission.extraPages || [])].filter(Boolean);
   const [pageIndex, setPageIndex] = useState(0);
   const [showMarks, setShowMarks] = useState(true);
+  const [showComments, setShowComments] = useState(true);
   React.useEffect(() => setPageIndex(0), [submission.id]);
   const shownPage = Math.min(pageIndex, Math.max(0, pagePhotos.length - 1));
 
@@ -440,10 +441,18 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
             </div>
           )}
 
-          <label className="flex items-center gap-2 mb-2 text-xs font-semibold text-slate-700 cursor-pointer w-fit">
-            <input type="checkbox" checked={showMarks} onChange={(e) => setShowMarks(e.target.checked)} className="accent-emerald-600 w-4 h-4" />
-            Show ticks and crosses on the photo
-          </label>
+          <div className="flex flex-wrap gap-x-5 gap-y-2 mb-2 text-xs font-semibold text-slate-700">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={showMarks} onChange={(e) => setShowMarks(e.target.checked)} className="accent-emerald-600 w-4 h-4" />
+              Show ticks and crosses on the photo
+            </label>
+            {showMarks && (
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={showComments} onChange={(e) => setShowComments(e.target.checked)} className="accent-emerald-600 w-4 h-4" />
+                Write the comments under the page
+              </label>
+            )}
+          </div>
 
           {/* Interactive Image Container */}
           <div className="relative rounded-xl overflow-auto bg-slate-950 max-h-[580px] flex items-center justify-center p-2 border border-slate-800">
@@ -457,6 +466,7 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
                 maxScore={submission.maxScore}
                 studentName={submission.studentName}
                 approved={submission.status === 'teacher_approved'}
+                comments={showComments}
                 imageStyle={{
                   transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
                   transformOrigin: 'center center',
