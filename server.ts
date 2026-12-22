@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import { runMarkingAgent } from './server/markingAgent';
 import { PageInputError, parseDocuments, parsePages } from './server/pageInput';
 import { MAX_EXAM_FILES, readExam } from './server/examReader';
+import { LessonInputError, planLesson } from './server/lessonPlanner';
 import { MAX_PHOTOS_PER_READ, readPages } from './server/pageReader';
 import { createModelFallback, withThinkingFallback } from './server/modelFallback';
 import { ApprovedPaperError, buildApprovedPaper, createApprovedPaperSender } from './server/approvedPaper';
@@ -64,6 +65,17 @@ app.post('/api/read-exam', async (req: Request, res: Response) => {
     if (error instanceof PageInputError) return res.status(400).json({ error: error.message });
     console.error('Error in /api/read-exam:', error);
     res.status(500).json({ error: error?.message || 'The exam could not be read. Please try again.' });
+  }
+});
+
+// Plans a lesson around a 3D anatomy model, with an exit quiz the teacher can save as a Saxe exam.
+app.post('/api/lesson-to-3d', async (req: Request, res: Response) => {
+  try {
+    res.json({ lesson: await planLesson({ generate: generateContentWithFallback, topic: req.body.topic, gradeLevel: req.body.gradeLevel }) });
+  } catch (error: any) {
+    if (error instanceof LessonInputError) return res.status(400).json({ error: error.message });
+    console.error('Error in /api/lesson-to-3d:', error);
+    res.status(500).json({ error: error?.message || 'The lesson could not be planned. Please try again.' });
   }
 });
 

@@ -1,11 +1,11 @@
 import React from 'react';
 import { InstallAppButton } from './InstallAppButton';
-import { CheckCircle2, Bot, Loader2, Users, Camera, Edit3, BarChart3, FileText, Printer, Clock } from 'lucide-react';
+import { CheckCircle2, Bot, Loader2, Users, Camera, Edit3, BarChart3, FileText, Printer, Clock, Box } from 'lucide-react';
 import { translations as t } from '../translations/i18n';
 
 interface HeaderProps {
-  currentTab: 'scanner' | 'review' | 'insights' | 'schemes' | 'print';
-  setCurrentTab: (tab: 'scanner' | 'review' | 'insights' | 'schemes' | 'print') => void;
+  currentTab: 'scanner' | 'review' | 'insights' | 'schemes' | 'print' | 'lesson';
+  setCurrentTab: (tab: 'scanner' | 'review' | 'insights' | 'schemes' | 'print' | 'lesson') => void;
   onOpenOverview: () => void;
   batchProgress?: { finished: number; total: number; active: boolean } | null;
   onOpenBatch?: () => void;
@@ -185,6 +185,18 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Printer className="w-4 h-4" />
             <span>{t.navPrintSlips}</span>
+          </button>
+
+          <button
+            onClick={() => setCurrentTab('lesson')}
+            className={`flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg transition-all shrink-0 cursor-pointer ${
+              currentTab === 'lesson'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Box className="w-4 h-4" />
+            <span>Teach &amp; 3D Lab</span>
           </button>
         </nav>
       </div>
