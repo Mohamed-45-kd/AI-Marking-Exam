@@ -40,7 +40,7 @@ export const translations = {
   percentage: 'Percentage',
   statusApproved: 'Teacher Approved',
   statusDraft: 'AI Draft',
-  statusFlagged: 'Flagged: Handwriting Ambiguous',
+  statusFlagged: 'Flagged: needs your check',
   highConfidence: 'High Confidence',
   mediumConfidence: 'Medium Confidence',
   lowConfidence: 'Unclear Handwriting (Flagged)',

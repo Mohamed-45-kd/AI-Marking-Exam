@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { Exam } from '../types/exam';
 import { PageSorterPanel } from './PageSorterPanel';
+import { PacketScannerPanel } from './PacketScannerPanel';
 import { BATCH_CONCURRENCY, BatchItem, ClassBatch } from '../hooks/useClassBatch';
 
 interface ClassBatchPanelProps {
@@ -23,7 +24,9 @@ export const ClassBatchPanel: React.FC<ClassBatchPanelProps> = ({ batch, exam, o
   const [notice, setNotice] = useState<string | null>(null);
   const [, setTick] = useState(0);
   // Stay on the page sorter if photos are waiting there.
-  const [severalPages, setSeveralPages] = useState(() => batch.sorter.photos.length > 0);
+  const [severalPages, setSeveralPages] = useState(() => batch.sorter.photos.length > 0 || Boolean(batch.scanner.current));
+  // Photograph each student in turn, or add every photo first and sort them.
+  const [sortAfter, setSortAfter] = useState(() => batch.sorter.photos.length > 0);
   const { items, counts, running, preparing } = batch;
 
   // Re-render every second while papers are marking, so the timers move.
@@ -69,7 +72,24 @@ export const ClassBatchPanel: React.FC<ClassBatchPanelProps> = ({ batch, exam, o
         </div>
       </div>
 
-      {severalPages && <PageSorterPanel sorter={batch.sorter} exam={exam} />}
+      {severalPages && (
+        <div className="flex flex-wrap items-center gap-2 text-xs" role="group" aria-label="How to add the pages">
+          {[false, true].map((after) => (
+            <button
+              key={String(after)}
+              aria-pressed={sortAfter === after}
+              onClick={() => setSortAfter(after)}
+              className={`px-3 py-1.5 rounded-full border font-semibold cursor-pointer ${
+                sortAfter === after ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              {after ? 'Add all photos, then sort' : 'Photograph each student in turn'}
+            </button>
+          ))}
+        </div>
+      )}
+      {severalPages && !sortAfter && <PacketScannerPanel scanner={batch.scanner} exam={exam} />}
+      {severalPages && sortAfter && <PageSorterPanel sorter={batch.sorter} exam={exam} />}
 
       {/* Upload */}
       <div className={`${severalPages ? 'hidden ' : ''}bg-white rounded-2xl p-5 border border-slate-200 shadow-xs`}>

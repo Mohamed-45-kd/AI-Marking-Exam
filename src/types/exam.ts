@@ -71,6 +71,8 @@ export interface StudentSubmission {
   studentName: string;
   /** True when no name was found on the sheet and a placeholder (such as the photo's file name) was used. */
   nameNeedsCheck?: boolean;
+  /** Problems the agent saw with the pages, such as a page taken twice or another student's page. */
+  pageWarnings?: string[];
   studentId?: string;
   gradeClass?: string;
   examDate?: string;

@@ -62,6 +62,8 @@ export interface MarkSheetResult {
   percentage: number;
   agentTrace?: StudentSubmission['agentTrace'];
   agentSummary?: string;
+  /** Problems with the pages of a multi-page paper, such as a page taken twice. */
+  pageWarnings?: string[];
 }
 
 /** Send one paper (one photo per page, in order) to the marking agent. Throws with a readable message on failure. */

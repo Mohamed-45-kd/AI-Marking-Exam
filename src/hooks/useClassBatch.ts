@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Exam, StudentSubmission } from '../types/exam';
 import { hasLowConfidence, markSheet, readImageFile } from '../utils/markSheet';
 import { PageSorter, usePageSorter } from './usePageSorter';
+import { PacketScanner, usePacketScanner } from './usePacketScanner';
 
 /**
  * Marks a whole class of answer sheets in the background.
@@ -48,6 +49,8 @@ export interface BatchItem {
 export interface ClassBatch {
   /** Sorts the photos of a multi-page exam before they join the queue. */
   sorter: PageSorter;
+  /** Photographs each student's pages in turn and queues each paper when it is complete. */
+  scanner: PacketScanner;
   items: BatchItem[];
   running: boolean;
   preparing: boolean;
@@ -85,7 +88,8 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
       const rawName = (item.confirmedName || result.detectedStudentName || '').trim();
       const detectedName = PLACEHOLDER_NAME.test(rawName) ? '' : rawName;
       const studentName = detectedName || fileBaseName(item.fileName) || 'Student';
-      const flagged = hasLowConfidence(result);
+      const pageWarnings = result.pageWarnings || [];
+      const flagged = hasLowConfidence(result) || pageWarnings.length > 0;
       const submission: StudentSubmission = {
         id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         examId: item.exam.id,
@@ -108,6 +112,7 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
         overallImpression: result.overallImpression || '',
         agentTrace: result.agentTrace,
         agentSummary: result.agentSummary,
+        ...(pageWarnings.length ? { pageWarnings } : {}),
         status: flagged ? 'flagged' : 'ai_draft',
         markedAt: new Date().toISOString(),
       };
@@ -212,6 +217,22 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
     ]),
   );
 
+  const scanner = usePacketScanner((packet) => {
+    setItems((prev) => [
+      ...prev,
+      {
+        id: `batch_${packet.pages[0].id}`,
+        // Used as the name only if none is found on the paper, and then marked for checking.
+        fileName: `Student ${packet.studentNumber}`,
+        pages: packet.pages.map((p) => p.dataUrl),
+        exam: packet.exam,
+        status: 'waiting',
+      },
+    ]);
+    // Mark in the background while the teacher photographs the next student.
+    setRunning(true);
+  });
+
   const retry = (id: string) => {
     update(id, { status: 'waiting', error: undefined });
     setRunning(true);
@@ -228,6 +249,7 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
 
   return {
     sorter,
+    scanner,
     items,
     running,
     preparing,
