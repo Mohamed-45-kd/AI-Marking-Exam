@@ -8,7 +8,7 @@ import { PageInputError, parseDocuments, parsePages } from './server/pageInput';
 import { MAX_EXAM_FILES, readExam } from './server/examReader';
 import { LessonInputError, planLesson } from './server/lessonPlanner';
 import { MAX_PHOTOS_PER_READ, readPages } from './server/pageReader';
-import { createModelFallback, withThinkingFallback } from './server/modelFallback';
+import { CANDIDATE_MODELS, createModelFallback, withThinkingFallback } from './server/modelFallback';
 import { ApprovedPaperError, buildApprovedPaper, createApprovedPaperSender } from './server/approvedPaper';
 
 dotenv.config();
@@ -49,7 +49,7 @@ app.get('/api/health', (req: Request, res: Response) => {
     status: 'ok',
     hasApiKey: hasKey,
     hasFollowUp: Boolean(sendApprovedPaper),
-    model: 'gemini-3.5-flash',
+    model: CANDIDATE_MODELS[0],
     timestamp: new Date().toISOString(),
   });
 });

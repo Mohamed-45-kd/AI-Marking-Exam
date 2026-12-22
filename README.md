@@ -69,7 +69,7 @@ AI is the core of the product: a multimodal model reads handwriting and reasons 
 
 | Use | Model |
 |---|---|
-| Marking + scheme generation | `gemini-3.5-flash`, with `gemini-3.8-flash` as automatic fallback |
+| Marking + scheme generation | `gemini-3.5-flash-lite` first, then `gemini-3.5-flash`, `gemini-3.8-flash` and `gemini-3-flash-preview` as automatic fallbacks |
 | Audio feedback | `gemini-3.8-flash-lite-tts` |
 
 **Marking pipeline** (`POST /api/mark-sheet`)
