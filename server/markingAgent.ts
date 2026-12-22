@@ -66,6 +66,8 @@ export interface AgentResult {
   markedQuestions: AgentQuestion[];
   agentTrace: AgentStep[];
   agentSummary: string;
+  /** Problems with the photos of a multi-page paper; empty when there are none. */
+  pageWarnings: string[];
 }
 
 /** One photo of an answer sheet page, as base64 without the data: prefix. */
@@ -171,6 +173,67 @@ const FIRST_PASS_SCHEMA = {
   },
   required: ['detectedStudentName', 'markedQuestions'],
 };
+
+// With several photos, the first pass also says what is written at the top of each one.
+const PAGES_SEEN_SCHEMA = {
+  type: Type.ARRAY,
+  description: 'One entry per attached photo, in order',
+  items: {
+    type: Type.OBJECT,
+    properties: {
+      photo: { type: Type.INTEGER, description: 'Photo number from the "Page n of N" label, from 1' },
+      writtenPageNumber: { type: Type.INTEGER, description: 'Page number written on the paper itself, or 0 if none is written' },
+      studentName: { type: Type.STRING, description: 'Student name written on this page, or empty' },
+      studentId: { type: Type.STRING, description: 'Roll or ID number written on this page, or empty' },
+    },
+    required: ['photo', 'writtenPageNumber', 'studentName', 'studentId'],
+  },
+};
+
+const multiPageSchema = () => ({
+  ...FIRST_PASS_SCHEMA,
+  properties: { ...FIRST_PASS_SCHEMA.properties, pagesSeen: PAGES_SEEN_SCHEMA },
+  required: [...FIRST_PASS_SCHEMA.required, 'pagesSeen'],
+});
+
+const nameKey = (s: unknown) => String(s ?? '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const PLACEHOLDER_NAME = /^(student|unknown|n a|na|none|no name|name)?$/;
+
+/**
+ * Problems with the photos of one paper, worked out in code from what the model read on each page:
+ * a page taken twice, a page skipped, or a page from another student.
+ */
+export function pageWarnings(pagesSeen: unknown, photoCount: number): string[] {
+  if (photoCount < 2 || !Array.isArray(pagesSeen)) return [];
+  const seen = pagesSeen
+    .map((p: any) => ({
+      photo: Number(p?.photo),
+      page: Number.isInteger(Number(p?.writtenPageNumber)) && Number(p.writtenPageNumber) > 0 ? Number(p.writtenPageNumber) : null,
+      name: nameKey(p?.studentName),
+      rawName: String(p?.studentName ?? '').trim(),
+      id: nameKey(p?.studentId).replace(/ /g, ''),
+    }))
+    .filter((p) => Number.isInteger(p.photo) && p.photo >= 1 && p.photo <= photoCount);
+  const warnings: string[] = [];
+
+  const byPage = new Map<number, number[]>();
+  for (const p of seen) if (p.page) byPage.set(p.page, [...(byPage.get(p.page) || []), p.photo]);
+  for (const [page, photos] of byPage) {
+    if (photos.length > 1) warnings.push(`Photos ${photos.join(' and ')} both show page ${page}. A page may have been taken twice.`);
+  }
+  // Only when every photo shows a page number, so an unnumbered page never looks like a gap.
+  if (seen.length === photoCount && seen.every((p) => p.page)) {
+    const highest = Math.max(...seen.map((p) => p.page!));
+    const missing = Array.from({ length: highest }, (_, i) => i + 1).filter((n) => !byPage.has(n));
+    if (missing.length) warnings.push(`Page ${missing.join(', ')} is not in the photos. It may have been skipped.`);
+  }
+
+  const ids = [...new Set(seen.map((p) => p.id).filter(Boolean))];
+  const names = [...new Map(seen.filter((p) => p.name && !PLACEHOLDER_NAME.test(p.name)).map((p) => [p.name, p.rawName])).values()];
+  if (ids.length > 1) warnings.push(`The pages show different roll numbers. Some pages may belong to another student.`);
+  else if (names.length > 1) warnings.push(`The pages show different names (${names.join(', ')}). Some pages may belong to another student.`);
+  return warnings;
+}
 
 const REREAD_SCHEMA = {
   type: Type.OBJECT,
@@ -362,7 +425,7 @@ ${schemeText}
 
 ${
             severalPages
-              ? `The ${pages.length} attached photos are the pages of ONE student's paper, in order. An answer can start on one page and continue on the next: read it as one answer. Return each question once, using every page.`
+              ? `The ${pages.length} attached photos should be the pages of ONE student's paper, in order. An answer can start on one page and continue on the next: read it as one answer. Return each question once, using every page. In pagesSeen, report for each photo the page number and the name and roll number written on that page itself, exactly as written, even if they differ between photos.`
               : 'Inspect the attached student answer sheet photo.'
           } Extract the student name, evaluate each question, award marks, write helpful feedback, and assess your recognition confidence.`,
         },
@@ -372,7 +435,7 @@ ${
       systemInstruction: FIRST_PASS_PROMPT,
       temperature: 0.1,
       responseMimeType: 'application/json',
-      responseSchema: FIRST_PASS_SCHEMA,
+      responseSchema: severalPages ? multiPageSchema() : FIRST_PASS_SCHEMA,
       thinkingConfig: FAST_THINKING,
     },
     timing: WHOLE_SHEET_TIMING,
@@ -679,5 +742,6 @@ Review the draft now using your tools.`,
     markedQuestions: [...questions.values()].sort((a, b) => a.questionNumber - b.questionNumber),
     agentTrace: trace,
     agentSummary: summary,
+    pageWarnings: pageWarnings(firstPass.pagesSeen, pages.length),
   };
 }

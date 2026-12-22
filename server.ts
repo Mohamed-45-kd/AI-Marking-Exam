@@ -106,6 +106,7 @@ app.post('/api/mark-sheet', async (req: Request, res: Response) => {
       markedQuestions: result.markedQuestions,
       agentTrace: result.agentTrace,
       agentSummary: result.agentSummary,
+      pageWarnings: result.pageWarnings,
       evaluatedAt: new Date().toISOString(),
     });
   } catch (error: any) {

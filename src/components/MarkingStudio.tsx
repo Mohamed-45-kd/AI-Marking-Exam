@@ -283,7 +283,7 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
               ) : submission.status === 'flagged' ? (
                 <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                  {t.statusFlagged}
+                  {submission.pageWarnings?.length && !submission.markedQuestions.some((q) => q.confidence === 'low') ? 'Flagged: check the pages' : t.statusFlagged}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200">
@@ -423,6 +423,17 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
                 >
                   Page {i + 1}
                 </button>
+              ))}
+            </div>
+          )}
+
+          {submission.pageWarnings && submission.pageWarnings.length > 0 && (
+            <div role="alert" className="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-1">
+              <div className="font-bold flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Check the pages of this paper
+              </div>
+              {submission.pageWarnings.map((w) => (
+                <p key={w}>{w}</p>
               ))}
             </div>
           )}
