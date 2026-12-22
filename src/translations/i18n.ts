@@ -22,7 +22,7 @@ export const translations = {
   scannerSubtitle: 'Snap a clear photo of the handwritten answer sheet or upload an image from your computer',
   snapPhoto: 'Take Photo Now',
   uploadPhoto: 'Upload Photo',
-  dropZoneText: 'Drag and drop answer sheet photo here or click to browse',
+  dropZoneText: 'Drag and drop the answer sheet photos here, or click to browse. A paper with several pages? Add them all, page 1 first.',
   selectExamLabel: 'Select Exam to Mark Against:',
   quickSampleLabel: 'Or test with realistic student sample sheets:',
   analyzingSheet: 'AI is reading handwritten answers...',

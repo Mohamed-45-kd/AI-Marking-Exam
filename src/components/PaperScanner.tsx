@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { 
   Camera, Upload, Sparkles, AlertCircle, RefreshCw, CheckCircle2, 
   UserCheck, ArrowRight, FileDown, Check, User, Hash, Calendar, Phone, 
-  FileText, ShieldCheck, Users
+  FileText, ShieldCheck, Users, Plus, ChevronLeft, ChevronRight, X
 } from 'lucide-react';
 import { Exam, StudentSubmission, StudentDetails } from '../types/exam';
 import { translations as t } from '../translations/i18n';
@@ -12,6 +12,9 @@ import { downloadStudentPdf } from '../utils/pdfGenerator';
 import { MARKING_TIMEOUT_MS, downscaleImageForUpload, hasLowConfidence, markSheet } from '../utils/markSheet';
 import { ClassBatch } from '../hooks/useClassBatch';
 import { ClassBatchPanel } from './ClassBatchPanel';
+
+/** Most photos for one student's paper; the server takes up to 12. */
+const MAX_PAGES = 12;
 
 interface PaperScannerProps {
   exams: Exam[];
@@ -37,7 +40,10 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
   // Open on the class view while a class batch is in progress.
   const [mode, setMode] = useState<'single' | 'class'>(() => (batch.items.length > 0 ? 'class' : 'single'));
 
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  // The photos of one student's paper, page 1 first.
+  const [pages, setPages] = useState<string[]>([]);
+  const selectedImage = pages[0] ?? null;
+  const setSelectedImage = (url: string | null) => setPages(url ? [url] : []);
   const [isProcessing, setIsProcessing] = useState(false);
   const [progressStep, setProgressStep] = useState<number>(0);
   const [elapsedSecs, setElapsedSecs] = useState(0);
@@ -73,27 +79,50 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
     }
   }, [currentExam]);
 
-  // Handle image upload from file or camera
-  const handleImageFile = (file: File) => {
-    if (!file.type.startsWith('image/')) {
+  // Add photos from the camera, the file picker or a drop, after the pages already added, in the order given.
+  const handleImageFiles = async (list: FileList | File[]) => {
+    const files = Array.from(list);
+    const images = files.filter((f) => f.type.startsWith('image/'));
+    if (images.length === 0) {
       setErrorMessage('Please select a valid image file (PNG, JPG, or JPEG).');
       return;
     }
-
-    const reader = new FileReader();
-    reader.onload = async (e) => {
-      try {
-        const rawUrl = e.target?.result as string;
-        const optimized = await downscaleImageForUpload(rawUrl);
-        setSelectedImage(optimized);
-        setSelectedPresetIndex(null);
-        setErrorMessage(null);
-      } catch (err) {
-        setSelectedImage(e.target?.result as string);
-      }
-    };
-    reader.readAsDataURL(file);
+    const room = MAX_PAGES - pages.length;
+    if (room <= 0) {
+      setErrorMessage(`One paper can have up to ${MAX_PAGES} pages.`);
+      return;
+    }
+    const read = (file: File) =>
+      new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    const added: string[] = [];
+    for (const file of images.slice(0, room)) {
+      const raw = await read(file);
+      added.push(await downscaleImageForUpload(raw).catch(() => raw));
+    }
+    setPages((prev) => [...prev, ...added].slice(0, MAX_PAGES));
+    setSelectedPresetIndex(null);
+    setErrorMessage(
+      images.length > room
+        ? `One paper can have up to ${MAX_PAGES} pages, so ${images.length - room} photo${images.length - room === 1 ? ' was' : 's were'} left out.`
+        : files.length > images.length
+          ? 'Only image files were added.'
+          : null,
+    );
   };
+
+  const movePage = (from: number, to: number) =>
+    setPages((prev) => {
+      if (to < 0 || to >= prev.length) return prev;
+      const next = [...prev];
+      [next[from], next[to]] = [next[to], next[from]];
+      return next;
+    });
+  const removePage = (index: number) => setPages((prev) => prev.filter((_, i) => i !== index));
 
   // Load one of the realistic student answer sheet presets
   const handleSelectPreset = async (index: number) => {
@@ -153,7 +182,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
         {
           studentDetails,
           exam: currentExam,
-          imageUris: [selectedImage],
+          imageUris: pages,
           isGraded: false,
         },
         filename
@@ -187,7 +216,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
     const timeoutId = setTimeout(() => controller.abort(), MARKING_TIMEOUT_MS);
 
     try {
-      const result = await markSheet([selectedImage], currentExam, controller.signal);
+      const result = await markSheet(pages, currentExam, controller.signal);
 
       clearTimeout(timer1);
       clearTimeout(timer2);
@@ -211,7 +240,8 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
         examinerName: studentDetails.examinerName,
         guardianContact: studentDetails.guardianContact,
         notes: studentDetails.notes,
-        imageUri: selectedImage,
+        imageUri: pages[0],
+        ...(pages.length > 1 ? { extraPages: pages.slice(1) } : {}),
         markedQuestions: result.markedQuestions,
         totalScore: result.totalScore,
         maxScore: result.maxScore,
@@ -320,7 +350,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
         </div>
       </div>
       {mode !== 'class' && (
-        <p className="text-center text-xs text-slate-600">Exam with several pages? Use Whole class, even for one student.</p>
+        <p className="text-center text-xs text-slate-600">One student with several pages? Add every page here, in order. For a pile of papers, use Whole class.</p>
       )}
 
       {mode === 'class' ? (
@@ -333,40 +363,85 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
             <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
               <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                 <Camera className="w-4 h-4 text-emerald-600" />
-                <span>1. Answer Sheet Photo</span>
+                <span>1. Answer Sheet Photos</span>
               </span>
-              {selectedImage && (
+              {pages.length > 0 && (
                 <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 flex items-center gap-1">
                   <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                  Loaded
+                  {pages.length === 1 ? '1 page' : `${pages.length} pages`}
                 </span>
               )}
             </div>
 
-            {selectedImage ? (
-              <div className="space-y-4">
-                <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-[3/4] flex items-center justify-center">
-                  <img
-                    src={selectedImage}
-                    alt="Answer Sheet Preview"
-                    className="w-full h-full object-contain"
-                  />
-                  <div className="absolute top-3 right-3 bg-slate-900/75 backdrop-blur-xs text-white text-xs px-2.5 py-1 rounded-full font-medium flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Answer Sheet Ready</span>
+            {pages.length > 0 ? (
+              <div
+                className="space-y-4"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (e.dataTransfer.files?.length) handleImageFiles(e.dataTransfer.files);
+                }}
+              >
+                {pages.length === 1 ? (
+                  <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-[3/4] flex items-center justify-center">
+                    <img src={pages[0]} alt="Page 1 of the answer sheet" className="w-full h-full object-contain" />
+                    <div className="absolute top-3 right-3 bg-slate-900/75 backdrop-blur-xs text-white text-xs px-2.5 py-1 rounded-full font-medium flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Page 1 ready</span>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <ol className="grid grid-cols-2 sm:grid-cols-3 gap-3" aria-label="Pages of this student's paper, in order">
+                    {pages.map((url, i) => (
+                      <li key={`${i}-${url.length}`} className="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
+                        <div className="relative aspect-[3/4] bg-slate-100">
+                          <img src={url} alt={`Page ${i + 1} of ${pages.length}`} className="w-full h-full object-contain" />
+                          <span className="absolute top-1.5 left-1.5 bg-slate-900/80 text-white text-[11px] font-bold px-2 py-0.5 rounded-full">Page {i + 1}</span>
+                        </div>
+                        <div className="flex items-center justify-between px-1.5 py-1">
+                          <button type="button" onClick={() => movePage(i, i - 1)} disabled={i === 0} aria-label={`Move page ${i + 1} earlier`} className="p-1.5 rounded-md text-slate-600 hover:bg-slate-200 disabled:opacity-30 cursor-pointer disabled:cursor-default">
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <button type="button" onClick={() => removePage(i)} aria-label={`Remove page ${i + 1}`} className="p-1.5 rounded-md text-rose-600 hover:bg-rose-50 cursor-pointer">
+                            <X className="w-4 h-4" />
+                          </button>
+                          <button type="button" onClick={() => movePage(i, i + 1)} disabled={i === pages.length - 1} aria-label={`Move page ${i + 1} later`} className="p-1.5 rounded-md text-slate-600 hover:bg-slate-200 disabled:opacity-30 cursor-pointer disabled:cursor-default">
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+
+                {pages.length < MAX_PAGES && (
+                  <div className="rounded-xl border border-dashed border-emerald-300 bg-emerald-50/40 p-3 flex flex-col sm:flex-row sm:items-center gap-2">
+                    <p className="text-xs text-slate-700 flex-1">
+                      <b>More pages for this student?</b> Add page {pages.length + 1}.
+                    </p>
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => cameraInputRef.current?.click()} className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg cursor-pointer">
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Photograph page {pages.length + 1}</span>
+                      </button>
+                      <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-lg cursor-pointer">
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add from files</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex gap-2">
                   <button
                     onClick={() => {
-                      setSelectedImage(null);
+                      setPages([]);
                       setSelectedPresetIndex(null);
                     }}
                     className="flex-1 py-2.5 px-3 border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Change Image</span>
+                    <span>Start again</span>
                   </button>
 
                   <button
@@ -375,7 +450,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
                     className="flex-1 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-sm shadow-emerald-600/20 transition-all disabled:opacity-50 cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4 text-emerald-200" />
-                    <span>Mark this paper</span>
+                    <span>{pages.length > 1 ? `Mark this paper (${pages.length} pages)` : 'Mark this paper'}</span>
                   </button>
                 </div>
               </div>
@@ -384,33 +459,11 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault();
-                  if (e.dataTransfer.files?.[0]) {
-                    handleImageFile(e.dataTransfer.files[0]);
-                  }
+                  if (e.dataTransfer.files?.length) handleImageFiles(e.dataTransfer.files);
                 }}
                 className="border-2 border-dashed border-slate-300 hover:border-emerald-500 rounded-xl p-8 text-center flex flex-col items-center justify-center bg-slate-50/50 hover:bg-emerald-50/30 transition-all cursor-pointer min-h-[300px]"
                 onClick={() => fileInputRef.current?.click()}
               >
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) handleImageFile(e.target.files[0]);
-                  }}
-                />
-                <input
-                  type="file"
-                  ref={cameraInputRef}
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) handleImageFile(e.target.files[0]);
-                  }}
-                />
-
                 <div className="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mb-4 shadow-xs">
                   <Camera className="w-7 h-7" />
                 </div>
@@ -443,6 +496,29 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
                 </div>
               </div>
             )}
+
+            <input
+              type="file"
+              ref={fileInputRef}
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files?.length) handleImageFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <input
+              type="file"
+              ref={cameraInputRef}
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files?.length) handleImageFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
 
             {errorMessage && (
               <div className="mt-3 p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs flex items-center gap-2">
@@ -663,7 +739,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
                     className="flex-1 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4 text-emerald-200" />
-                    <span>Mark this paper</span>
+                    <span>{pages.length > 1 ? `Mark this paper (${pages.length} pages)` : 'Mark this paper'}</span>
                   </button>
                 )}
               </div>
