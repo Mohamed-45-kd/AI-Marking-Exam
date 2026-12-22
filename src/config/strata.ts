@@ -1,9 +1,8 @@
 /**
  * The Strata 3D Anatomy Atlas, shown in the Teach & 3D Lab tab.
- * Set VITE_STRATA_URL to its address (https only), for example in .env: VITE_STRATA_URL=https://strata.example.app
- * Until it is set, the tab plans lessons and quizzes without the 3D view.
+ * It is live at strata-anatomy-atlas.vercel.app. To use another copy, set VITE_STRATA_URL (https only) when building.
  */
-const raw = String(import.meta.env.VITE_STRATA_URL || '').trim();
+const raw = String(import.meta.env.VITE_STRATA_URL || 'https://strata-anatomy-atlas.vercel.app').trim();
 
 export const STRATA_URL = /^https:\/\/[^\s"'<>]+$/i.test(raw) ? raw.replace(/\/+$/, '') : '';
 
