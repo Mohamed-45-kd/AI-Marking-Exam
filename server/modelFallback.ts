@@ -27,8 +27,9 @@ export interface ModelFallbackOptions {
   warn?: (msg: string) => void;
 }
 
-// Fast flash models in order of preference; later ones are fallbacks when earlier ones are slow or overloaded.
-export const CANDIDATE_MODELS = ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
+// Models in order of preference; later ones are fallbacks when earlier ones are slow or overloaded.
+// Flash-lite comes first: it is the fastest and has been the most available.
+export const CANDIDATE_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview'];
 // After a model fails with a temporary error, use it last for this long so later calls go straight to one that works.
 const MODEL_COOLDOWN_MS = 5 * 60_000;
 // After a model is too slow to answer, use it last for this long.
