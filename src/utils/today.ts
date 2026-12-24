@@ -58,3 +58,28 @@ export function describeAction(action: TodayAction, exams: Exam[]): { title: str
   if (action.kind === 'find_gaps') return { title: 'Find what the class got wrong', why: `${title(action.examId)}. ${count(action.count, 'paper is', 'papers are')} approved and ready to compare.`, button: 'Find the mistakes' };
   return { title: 'Mark papers', why: 'Photograph one student’s pages or a whole class.', button: 'Start marking' };
 }
+
+export type GameStep =
+  | { kind: 'play' | 'make'; loop: LessonLoop }
+  | { kind: 'find'; examId: string }
+  | { kind: 'review'; submissionId: string }
+  | { kind: 'mark' };
+
+/** How close the class's own "Beat the Mistake" game is: ready, or the one step that comes before it. */
+export function gameStep(submissions: StudentSubmission[], exams: Exam[], loops: LessonLoop[]): GameStep {
+  const ready = loops.find((l) => l.game?.length);
+  if (ready) return { kind: 'play', loop: ready };
+  if (loops.length > 0) return { kind: 'make', loop: loops[0] };
+  const lost = submissions.find((s) => isApproved(s) && exams.some((e) => e.id === s.examId) && s.markedQuestions.some((q) => q.marksAwarded < q.maxMarks));
+  if (lost) return { kind: 'find', examId: lost.examId };
+  const waiting = submissions.find((s) => s.status === 'flagged') || submissions.find((s) => !isApproved(s));
+  return waiting ? { kind: 'review', submissionId: waiting.id } : { kind: 'mark' };
+}
+
+export function describeGameStep(step: GameStep): { text: string; button: string } {
+  if (step.kind === 'play') return { text: `Your game is ready: ${step.loop.gap.title}.`, button: 'Open your game' };
+  if (step.kind === 'make') return { text: `Your lesson is ready: ${step.loop.gap.title}. Turn it into a game.`, button: 'Make your game' };
+  if (step.kind === 'find') return { text: 'Your papers are approved. Find the mistake your class shares, then play with it.', button: 'Find the mistake' };
+  if (step.kind === 'review') return { text: 'Approve your papers first. The game is made from your class’s own mistakes.', button: 'Check the marks' };
+  return { text: 'A team game for the projector. Saxe makes it from your class’s own mistakes, after you mark some papers.', button: 'Mark papers' };
+}

@@ -15,7 +15,7 @@ import { useClassBatch } from './hooks/useClassBatch';
 import { FollowUpState, sendFollowUp } from './utils/followUp';
 import { GapSearch, LessonLoop } from './utils/lessonLoop';
 import { isApproved } from './utils/slips';
-import { TodayAction, nextActions } from './utils/today';
+import { GameStep, TodayAction, nextActions } from './utils/today';
 
 const SAMPLE_IDS = new Set(INITIAL_SUBMISSIONS.map((s) => s.id));
 
@@ -217,6 +217,18 @@ export default function App() {
     goTo('scanner');
   };
 
+  const handleGame = (step: GameStep) => {
+    if (step.kind === 'review') return openSubmission(step.submissionId);
+    if (step.kind === 'mark') return goTo('scanner');
+    if (step.kind === 'find') {
+      setSelectedExamId(step.examId);
+      return goTo('loop');
+    }
+    showLoop(step.loop);
+    // The game sits below the lesson, so go straight to it once the lesson is on screen.
+    setTimeout(() => document.getElementById('beat-the-mistake')?.scrollIntoView(), 0);
+  };
+
   const handleAction = (action: TodayAction) => {
     if (action.kind === 'review') return openSubmission(action.submissionId);
     if (action.kind === 'loop') return action.stage === 'quiz' ? markExam(action.loop.quizExamId) : showLoop(action.loop);
@@ -264,6 +276,8 @@ export default function App() {
             onAction={handleAction}
             onOpenLoop={showLoop}
             onAddExam={() => goTo('schemes')}
+            onGame={handleGame}
+            onLab={() => goTo('lesson')}
             onSampleClass={() => {
               setSelectedExamId(INITIAL_SUBMISSIONS[0].examId);
               goTo('insights');

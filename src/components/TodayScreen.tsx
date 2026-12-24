@@ -1,9 +1,11 @@
-import React from 'react';
-import { ArrowRight, Camera, ClipboardCheck, Lightbulb, Presentation, Search, TrendingUp } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowRight, Box, Camera, ClipboardCheck, Lightbulb, Play, Presentation, Search, TrendingUp, Trophy } from 'lucide-react';
+import { SAMPLE_GAME } from '../data/sampleGame';
 import type { Exam, StudentSubmission } from '../types/exam';
 import { LessonLoop, loopResult, loopStage } from '../utils/lessonLoop';
 import { isApproved } from '../utils/slips';
-import { TodayAction, describeAction } from '../utils/today';
+import { GameStep, TodayAction, describeAction, describeGameStep, gameStep } from '../utils/today';
+import { MistakeGame } from './MistakeGame';
 
 interface TodayScreenProps {
   actions: TodayAction[];
@@ -14,6 +16,8 @@ interface TodayScreenProps {
   onOpenLoop: (loop: LessonLoop) => void;
   onAddExam: () => void;
   onSampleClass: () => void;
+  onGame: (step: GameStep) => void;
+  onLab: () => void;
 }
 
 const iconFor = (action: TodayAction) => {
@@ -25,7 +29,10 @@ const iconFor = (action: TodayAction) => {
 };
 
 /** The first screen: one clear next step, what comes after it, and what the class has gained. */
-export const TodayScreen: React.FC<TodayScreenProps> = ({ actions, submissions, exams, loops, onAction, onOpenLoop, onAddExam, onSampleClass }) => {
+export const TodayScreen: React.FC<TodayScreenProps> = ({ actions, submissions, exams, loops, onAction, onOpenLoop, onAddExam, onSampleClass, onGame, onLab }) => {
+  const [sampleGame, setSampleGame] = useState(false);
+  const step = gameStep(submissions, exams, loops);
+  const game = describeGameStep(step);
   const [next, ...later] = actions;
   const words = describeAction(next, exams);
   const NextIcon = iconFor(next);
@@ -58,6 +65,40 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({ actions, submissions, 
           {words.button} <ArrowRight className="w-4 h-4" aria-hidden />
         </button>
       </section>
+
+      <section aria-label="Teach">
+        <h2 className="text-lg font-bold text-slate-900 mb-3">Teach</h2>
+        <div className="grid md:grid-cols-5 gap-4">
+          <div className="md:col-span-3 rounded-2xl bg-emerald-950 text-white p-6 flex flex-col">
+            <Trophy className="w-8 h-8 text-amber-300" aria-hidden />
+            <h3 className="mt-3 text-2xl font-extrabold">Beat the Mistake</h3>
+            <p className="mt-1 mb-5 text-emerald-50">{game.text}</p>
+            <div className="mt-auto flex flex-wrap gap-3">
+              {step.kind !== 'mark' && (
+                <button type="button" onClick={() => onGame(step)} className="inline-flex items-center gap-2 rounded-xl bg-white text-emerald-900 font-bold px-5 py-3 hover:bg-emerald-50 cursor-pointer">
+                  {game.button} <ArrowRight className="w-4 h-4" aria-hidden />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSampleGame(true)}
+                className={`inline-flex items-center gap-2 rounded-xl font-bold px-5 py-3 cursor-pointer ${step.kind === 'mark' ? 'bg-white text-emerald-900 hover:bg-emerald-50' : 'border border-white/40 hover:bg-white/10'}`}
+              >
+                <Play className="w-4 h-4" aria-hidden /> Play a sample
+              </button>
+            </div>
+          </div>
+          <div className="md:col-span-2 rounded-2xl bg-slate-900 text-white p-6 flex flex-col">
+            <Box className="w-8 h-8 text-violet-300" aria-hidden />
+            <h3 className="mt-3 text-2xl font-extrabold">3D Lab</h3>
+            <p className="mt-1 mb-5 text-slate-200">Teach the human body with a 3D model, then let Saxe mark the quiz.</p>
+            <button type="button" onClick={onLab} className="mt-auto self-start inline-flex items-center gap-2 rounded-xl bg-white text-slate-900 font-bold px-5 py-3 hover:bg-slate-100 cursor-pointer">
+              Open the 3D Lab <ArrowRight className="w-4 h-4" aria-hidden />
+            </button>
+          </div>
+        </div>
+      </section>
+      {sampleGame && <MistakeGame rounds={SAMPLE_GAME} closing="This was a sample. Saxe makes your game from your own class’s mistakes." onClose={() => setSampleGame(false)} />}
 
       {isNew ? (
         <section className="grid sm:grid-cols-2 gap-4">

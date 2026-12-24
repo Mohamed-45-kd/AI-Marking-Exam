@@ -7,7 +7,7 @@ const light = 'inline-flex items-center justify-center gap-2 rounded-xl bg-white
 const ghost = 'inline-flex items-center justify-center gap-2 rounded-xl border border-white/40 text-white font-bold px-5 py-3 hover:bg-white/10 cursor-pointer disabled:opacity-40 disabled:cursor-default';
 
 /** The projector screen for "Beat the Mistake". It never shows a student's name or paper. */
-export const MistakeGame: React.FC<{ rounds: GameRound[]; onClose: () => void }> = ({ rounds, onClose }) => {
+export const MistakeGame: React.FC<{ rounds: GameRound[]; closing: string; onClose: () => void }> = ({ rounds, closing, onClose }) => {
   const [names, setNames] = useState(['Team 1', 'Team 2']);
   const [round, setRound] = useState(-1); // -1 is the start, rounds.length is the final score
   const [awards, setAwards] = useState<Awards>(new Set());
@@ -214,7 +214,7 @@ export const MistakeGame: React.FC<{ rounds: GameRound[]; onClose: () => void }>
                 </li>
               ))}
             </ul>
-            <p className="text-xl text-emerald-50">Now try it on your own: 3 questions on paper.</p>
+            <p className="text-xl text-emerald-50">{closing}</p>
             <div className="flex flex-wrap gap-3">
               <button type="button" className={light} onClick={onClose}>
                 Finish
