@@ -162,7 +162,7 @@ export const ClassBatchPanel: React.FC<ClassBatchPanelProps> = ({ batch, exam, o
                   ? `Marking ${BATCH_CONCURRENCY} papers at a time.${etaMs > 0 ? ` About ${formatDuration(etaMs)} left.` : ''} You can review finished papers while the rest are marked; keep this page open.`
                   : counts.waiting > 0
                     ? `${counts.waiting} paper(s) waiting. Press Start to mark them.`
-                    : 'All papers are marked. Every mark is a draft until you approve it in Teacher Review.'}
+                    : 'All papers are marked. Every mark is a draft until you approve it in Check marks.'}
               </p>
             </div>
 
@@ -199,7 +199,7 @@ export const ClassBatchPanel: React.FC<ClassBatchPanelProps> = ({ batch, exam, o
                 <button
                   onClick={batch.clearFinished}
                   className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-600 text-xs font-semibold rounded-lg cursor-pointer"
-                  title="Removes marked papers from this list. Their results stay in Teacher Review."
+                  title="Removes marked papers from this list. Their results stay in Check marks."
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Clear marked
@@ -297,7 +297,7 @@ const BatchRow: React.FC<{
           <button
             onClick={() => onRemove(item.id)}
             className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
-            title={item.status === 'done' ? 'Remove from this list (the result stays in Teacher Review)' : 'Remove this photo'}
+            title={item.status === 'done' ? 'Remove from this list (the result stays in Check marks)' : 'Remove this photo'}
             aria-label="Remove"
           >
             <Trash2 className="w-3.5 h-3.5" />

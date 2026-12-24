@@ -1,6 +1,8 @@
 import { LessonStudio } from './components/LessonStudio';
 import React, { useState, useEffect } from 'react';
-import { Header } from './components/Header';
+import { Header, Tab } from './components/Header';
+import { LessonLoopScreen } from './components/LessonLoopScreen';
+import { TodayScreen } from './components/TodayScreen';
 import { PaperScanner } from './components/PaperScanner';
 import { MarkingStudio } from './components/MarkingStudio';
 import { ClassInsights } from './components/ClassInsights';
@@ -11,6 +13,17 @@ import { DEFAULT_EXAMS, INITIAL_SUBMISSIONS } from './data/sampleExams';
 import { Exam, StudentSubmission } from './types/exam';
 import { useClassBatch } from './hooks/useClassBatch';
 import { FollowUpState, sendFollowUp } from './utils/followUp';
+import { GapSearch, LessonLoop } from './utils/lessonLoop';
+import { isApproved } from './utils/slips';
+import { TodayAction, nextActions } from './utils/today';
+
+const SAMPLE_IDS = new Set(INITIAL_SUBMISSIONS.map((s) => s.id));
+
+/** Lessons and gap searches, kept in this browser like the marks. */
+interface LoopStore {
+  loops: LessonLoop[];
+  searches: Record<string, GapSearch>;
+}
 
 // Save submissions to localStorage. Photos take most of the space, so when the browser's
 // storage is full, drop the photos of the oldest papers first (their marks are kept).
@@ -34,7 +47,22 @@ function saveSubmissions(submissions: StudentSubmission[]) {
 }
 
 export default function App() {
-  const [currentTab, setCurrentTab] = useState<'scanner' | 'review' | 'insights' | 'schemes' | 'print' | 'lesson'>('scanner');
+  const [currentTab, setCurrentTab] = useState<Tab>('today');
+  const [openLoopId, setOpenLoopId] = useState<string | null>(null);
+  const [store, setStore] = useState<LoopStore>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('saxe_loops_en') || '');
+      if (Array.isArray(saved?.loops)) return { loops: saved.loops, searches: saved.searches || {} };
+    } catch { /* nothing saved yet */ }
+    return { loops: [], searches: {} };
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('saxe_loops_en', JSON.stringify(store));
+    } catch (e) {
+      console.error('Could not save the lessons to browser storage.', e);
+    }
+  }, [store]);
   const [isOverviewOpen, setIsOverviewOpen] = useState(false);
 
   // Exams State (stored in localStorage)
@@ -84,15 +112,13 @@ export default function App() {
   // Active submission object
   const activeSubmission = submissions.find((s) => s.id === activeSubmissionId) || submissions[0];
 
-  // Global Statistics
-  const examSubmissions = submissions.filter((s) => s.examId === currentExam?.id);
-  const totalMarked = examSubmissions.length;
-  // Estimated 15 minutes (0.25 hrs) saved per paper compared to manual hand marking
-  const hoursSaved = totalMarked * 0.25;
-  const classAverage = totalMarked > 0
-    ? examSubmissions.reduce((sum, s) => sum + s.percentage, 0) / totalMarked
-    : 0;
-  const needsReviewCount = examSubmissions.filter((s) => s.status === 'flagged' || s.status === 'ai_draft').length;
+  // The review screen follows the open paper's own exam, whatever exam is selected elsewhere.
+  const reviewExam = exams.find((e) => e.id === activeSubmission?.examId) || currentExam;
+  const reviewSubmissions = submissions.filter((s) => s.examId === reviewExam?.id);
+
+  // The made-up sample class never counts as the teacher's own work.
+  const ownSubmissions = submissions.filter((s) => !SAMPLE_IDS.has(s.id));
+  const waiting = ownSubmissions.filter((s) => !isApproved(s));
 
   // Handler when Gemini finishes marking a new sheet in PaperScanner
   const handleGradingComplete = (newSubmission: StudentSubmission) => {
@@ -101,7 +127,7 @@ export default function App() {
     setCurrentTab('review');
   };
 
-  // Class batch: each finished paper goes straight into Teacher Review, without leaving the current screen.
+  // Class batch: each finished paper goes straight into Check marks, without leaving the current screen.
   const classBatch = useClassBatch((newSubmission) => {
     setSubmissions((prev) => [newSubmission, ...prev]);
     setActiveSubmissionId((current) => current ?? newSubmission.id);
@@ -167,12 +193,46 @@ export default function App() {
     setSelectedExamId(savedExam.id);
   };
 
+  const openLoop = store.loops.find((l) => l.id === openLoopId);
+
+  const goTo = (tab: Tab) => {
+    window.scrollTo(0, 0);
+    if (tab === 'loop') setOpenLoopId(null);
+    // "Check marks" opens a paper that still needs the teacher, unclear ones first.
+    if (tab === 'review' && waiting.length > 0 && !waiting.some((s) => s.id === activeSubmissionId)) {
+      return openSubmission((waiting.find((s) => s.status === 'flagged') || waiting[0]).id);
+    }
+    setCurrentTab(tab);
+  };
+
+  const showLoop = (loop: LessonLoop) => {
+    setSelectedExamId(loop.examId);
+    setOpenLoopId(loop.id);
+    setCurrentTab('loop');
+    window.scrollTo(0, 0);
+  };
+
+  const markExam = (examId: string) => {
+    setSelectedExamId(examId);
+    goTo('scanner');
+  };
+
+  const handleAction = (action: TodayAction) => {
+    if (action.kind === 'review') return openSubmission(action.submissionId);
+    if (action.kind === 'loop') return action.stage === 'quiz' ? markExam(action.loop.quizExamId) : showLoop(action.loop);
+    if (action.kind === 'mark') return goTo('scanner');
+    setSelectedExamId(action.examId);
+    goTo('loop');
+  };
+
+  // A quiz belongs to the exam it came from, so its loop opens there.
+  const loopExam = exams.find((e) => e.id === store.loops.find((l) => l.quizExamId === currentExam?.id)?.examId) || currentExam;
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-slate-900 font-sans">
-      {/* Navigation & Stats Header */}
       <Header
         currentTab={currentTab}
-        setCurrentTab={setCurrentTab}
+        setCurrentTab={goTo}
         onOpenOverview={() => setIsOverviewOpen(true)}
         batchProgress={
           classBatch.counts.total > 0
@@ -183,17 +243,68 @@ export default function App() {
               }
             : null
         }
-        onOpenBatch={() => setCurrentTab('scanner')}
-        stats={{
-          totalMarked,
-          hoursSaved,
-          classAverage,
-          needsReviewCount,
+        onOpenBatch={() => goTo('scanner')}
+        toCheck={waiting.length}
+        exams={exams}
+        selectedExamId={currentTab === 'loop' ? loopExam.id : selectedExamId}
+        onSelectExam={(id) => {
+          setSelectedExamId(id);
+          setOpenLoopId(null);
         }}
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 pb-16">
+      <main className="flex-1 pb-28 md:pb-16">
+        {currentTab === 'today' && (
+          <TodayScreen
+            actions={nextActions(ownSubmissions, exams, store.loops, store.searches)}
+            submissions={ownSubmissions}
+            exams={exams}
+            loops={store.loops}
+            onAction={handleAction}
+            onOpenLoop={showLoop}
+            onAddExam={() => goTo('schemes')}
+            onSampleClass={() => {
+              setSelectedExamId(INITIAL_SUBMISSIONS[0].examId);
+              goTo('insights');
+            }}
+          />
+        )}
+
+        {currentTab === 'loop' && loopExam && (
+          <LessonLoopScreen
+            key={loopExam.id}
+            exam={loopExam}
+            exams={exams}
+            submissions={submissions}
+            loops={store.loops}
+            search={store.searches[loopExam.id]}
+            openLoop={openLoop}
+            onSearch={(examId, search) => setStore((prev) => ({ ...prev, searches: { ...prev.searches, [examId]: search } }))}
+            onStart={(loop, quiz) => {
+              setExams((prev) => [quiz, ...prev]);
+              setStore((prev) => ({ ...prev, loops: [loop, ...prev.loops] }));
+              setOpenLoopId(loop.id);
+              window.scrollTo(0, 0);
+            }}
+            onUpdateLoop={(loop) => setStore((prev) => ({ ...prev, loops: prev.loops.map((l) => (l.id === loop.id ? { ...l, ...loop } : l)) }))}
+            onOpenLoop={(id) => {
+              setOpenLoopId(id);
+              window.scrollTo(0, 0);
+            }}
+            onAnswersChecked={(quizId) =>
+              setExams((prev) => prev.map((e) => (e.id === quizId ? { ...e, questions: e.questions.map((q) => ({ ...q, answerSource: undefined })) } : e)))
+            }
+            onEditQuiz={(quizId) => {
+              setSelectedExamId(quizId);
+              goTo('schemes');
+            }}
+            onMarkQuiz={markExam}
+            onReview={openSubmission}
+            onScan={() => goTo('scanner')}
+          />
+        )}
+
         {currentTab === 'scanner' && (
           <PaperScanner
             exams={exams}
@@ -208,11 +319,11 @@ export default function App() {
         {currentTab === 'review' && activeSubmission && (
           <MarkingStudio
             submission={activeSubmission}
-            exam={currentExam}
+            exam={reviewExam}
             onUpdateSubmission={handleUpdateSubmission}
             onSaveAndApprove={handleSaveAndApprove}
             followUp={followUps[activeSubmission.id]}
-            allSubmissions={examSubmissions}
+            allSubmissions={reviewSubmissions}
             onSelectSubmission={(id) => setActiveSubmissionId(id)}
             onBackToScanner={() => setCurrentTab('scanner')}
           />
@@ -226,7 +337,8 @@ export default function App() {
               setActiveSubmissionId(id);
               setCurrentTab('review');
             }}
-            onNavigateToPrint={() => setCurrentTab('print')}
+            onNavigateToPrint={() => goTo('print')}
+            onOpenLoop={() => goTo('loop')}
           />
         )}
 

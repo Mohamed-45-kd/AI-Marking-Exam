@@ -11,6 +11,8 @@ interface ClassInsightsProps {
   exam: Exam;
   onSelectStudent: (id: string) => void;
   onNavigateToPrint: () => void;
+  /** Open the lesson loop for this exam. */
+  onOpenLoop: () => void;
 }
 
 export const ClassInsights: React.FC<ClassInsightsProps> = ({
@@ -18,6 +20,7 @@ export const ClassInsights: React.FC<ClassInsightsProps> = ({
   exam,
   onSelectStudent,
   onNavigateToPrint,
+  onOpenLoop,
 }) => {
   const [filter, setFilter] = useState<'all' | 'passed' | 'failed' | 'needs_review'>('all');
 
@@ -34,23 +37,27 @@ export const ClassInsights: React.FC<ClassInsightsProps> = ({
             No graded submissions for this exam yet
           </h3>
           <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-            Please head over to "Scan & Mark" to evaluate student answer sheets first.
+            Go to Mark and photograph some papers first.
           </p>
         </div>
       </div>
     );
   }
 
-  // Calculate overall metrics
-  const totalPercentageSum = examSubmissions.reduce((acc, curr) => acc + curr.percentage, 0);
-  const classAverage = Math.round((totalPercentageSum / totalStudents) * 10) / 10;
+  // Drafts can still change, so averages and question results count only papers the teacher approved.
+  const counted = examSubmissions.filter((s) => s.status === 'teacher_approved');
+  const notCounted = totalStudents - counted.length;
+  const scores = counted.length ? counted.map((s) => s.percentage) : [0];
+
+  const classAverage = Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10;
 
   const passedStudents = examSubmissions.filter((s) => s.percentage >= exam.passThreshold);
   const failedStudents = examSubmissions.filter((s) => s.percentage < exam.passThreshold);
-  const passRate = Math.round((passedStudents.length / totalStudents) * 100);
+  const passedCounted = counted.filter((s) => s.percentage >= exam.passThreshold).length;
+  const passRate = counted.length ? Math.round((passedCounted / counted.length) * 100) : 0;
 
-  const highestScore = Math.max(...examSubmissions.map((s) => s.percentage));
-  const lowestScore = Math.min(...examSubmissions.map((s) => s.percentage));
+  const highestScore = Math.max(...scores);
+  const lowestScore = Math.min(...scores);
 
   // Compute question-by-question analytics
   const questionStats: QuestionStat[] = exam.questions.map((q) => {
@@ -58,7 +65,7 @@ export const ClassInsights: React.FC<ClassInsightsProps> = ({
     let lowConfidenceCount = 0;
     const mistakes: string[] = [];
 
-    examSubmissions.forEach((sub) => {
+    counted.forEach((sub) => {
       const studentQ = sub.markedQuestions.find((mq) => mq.questionNumber === q.number);
       if (studentQ) {
         questionTotalScore += studentQ.marksAwarded;
@@ -69,9 +76,9 @@ export const ClassInsights: React.FC<ClassInsightsProps> = ({
       }
     });
 
-    const averageScore = Math.round((questionTotalScore / totalStudents) * 10) / 10;
-    const accuracyRate = q.maxMarks > 0
-      ? Math.round((averageScore / q.maxMarks) * 100)
+    const averageScore = counted.length ? Math.round((questionTotalScore / counted.length) * 10) / 10 : 0;
+    const accuracyRate = q.maxMarks > 0 && counted.length
+      ? Math.round((questionTotalScore / counted.length / q.maxMarks) * 100)
       : 0;
 
     return {
@@ -158,6 +165,13 @@ export const ClassInsights: React.FC<ClassInsightsProps> = ({
         </div>
       </div>
 
+      {notCounted > 0 && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl px-5 py-3 text-sm text-amber-950 font-semibold">
+          {notCounted} {notCounted === 1 ? 'paper is' : 'papers are'} not counted here until you approve the marks.
+        </div>
+      )}
+
+      {counted.length > 0 && (<>
       {/* KPI Cards Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {/* Class Average */}
@@ -169,7 +183,7 @@ export const ClassInsights: React.FC<ClassInsightsProps> = ({
             <span className="text-2xl sm:text-3xl font-black text-slate-900">{classAverage}%</span>
             <span className="text-xs font-semibold text-emerald-600 flex items-center">
               <TrendingUp className="w-3 h-3 mr-0.5" />
-              {totalStudents} students
+              {counted.length} {counted.length === 1 ? 'student' : 'students'}
             </span>
           </div>
           <div className="w-full bg-slate-100 rounded-full h-1.5 mt-3 overflow-hidden">
@@ -188,7 +202,7 @@ export const ClassInsights: React.FC<ClassInsightsProps> = ({
           <div className="flex items-baseline gap-2">
             <span className="text-2xl sm:text-3xl font-black text-slate-900">{passRate}%</span>
             <span className="text-xs font-medium text-slate-500">
-              ({passedStudents.length}/{totalStudents})
+              ({passedCounted}/{counted.length})
             </span>
           </div>
           <div className="w-full bg-slate-100 rounded-full h-1.5 mt-3 overflow-hidden">
@@ -241,6 +255,14 @@ export const ClassInsights: React.FC<ClassInsightsProps> = ({
               <p className="text-xs text-amber-900 mt-0.5 mb-3">
                 {t.topicsToReviseDesc}
               </p>
+
+              <button
+                type="button"
+                onClick={onOpenLoop}
+                className="mb-4 inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold px-4 py-2.5 cursor-pointer"
+              >
+                Find the mistakes and plan a lesson <ArrowRight className="w-4 h-4" />
+              </button>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {revisionQuestions.map((rq) => (
@@ -321,6 +343,8 @@ export const ClassInsights: React.FC<ClassInsightsProps> = ({
           })}
         </div>
       </div>
+
+      </>)}
 
       {/* Student Roster Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">

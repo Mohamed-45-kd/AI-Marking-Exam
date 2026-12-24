@@ -1,19 +1,10 @@
 export const translations = {
   appTitle: 'Saxe',
-  appTagline: 'AI Exam & Handwritten Quiz Marker',
-  topBarMessage: 'Marks handwritten exams against your scheme · You approve every mark',
-  viewProjectOverview: 'About Saxe',
   
   // Navigation
-  navScanner: 'Scan & Mark',
-  navExams: 'Exams & Schemes',
-  navReview: 'Teacher Review',
-  navInsights: 'Class Insights',
-  navPrintSlips: 'Print Student Slips',
+  navPrintSlips: 'Hand back the marks',
 
   // Top Stats
-  statPapersMarked: 'Papers Marked',
-  statHoursSaved: 'Teacher Hours Saved',
   statClassAverage: 'Class Average',
   statNeedsReview: 'Needs Review',
   

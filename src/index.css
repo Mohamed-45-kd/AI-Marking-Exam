@@ -1,5 +1,20 @@
 @import "tailwindcss";
 
+/* Saxe's own green and a warm paper background. */
+@theme {
+  --color-emerald-600: #0b7a55;
+  --color-emerald-700: #096446;
+  --color-emerald-800: #084f39;
+  --color-slate-50: #f4f6f1;
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @layer base {
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;

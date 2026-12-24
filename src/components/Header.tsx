@@ -1,205 +1,150 @@
 import React from 'react';
+import { BarChart3, Camera, CheckCircle2, FileText, Info, Loader2, Sun, Users } from 'lucide-react';
 import { InstallAppButton } from './InstallAppButton';
-import { CheckCircle2, Bot, Loader2, Users, Camera, Edit3, BarChart3, FileText, Printer, Clock, Box } from 'lucide-react';
-import { translations as t } from '../translations/i18n';
+import type { Exam } from '../types/exam';
+
+export type Tab = 'today' | 'scanner' | 'review' | 'insights' | 'loop' | 'print' | 'lesson' | 'schemes';
 
 interface HeaderProps {
-  currentTab: 'scanner' | 'review' | 'insights' | 'schemes' | 'print' | 'lesson';
-  setCurrentTab: (tab: 'scanner' | 'review' | 'insights' | 'schemes' | 'print' | 'lesson') => void;
+  currentTab: Tab;
+  setCurrentTab: (tab: Tab) => void;
   onOpenOverview: () => void;
   batchProgress?: { finished: number; total: number; active: boolean } | null;
   onOpenBatch?: () => void;
-  stats: {
-    totalMarked: number;
-    hoursSaved: number;
-    classAverage: number;
-    needsReviewCount: number;
-  };
+  /** Papers whose marks the teacher hasn't approved yet. */
+  toCheck: number;
+  exams: Exam[];
+  selectedExamId: string;
+  onSelectExam: (id: string) => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({
-  currentTab,
-  setCurrentTab,
-  onOpenOverview,
-  batchProgress,
-  onOpenBatch,
-  stats,
-}) => {
-  return (
-    <header className="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-xs no-print">
-      {/* Top Product Bar */}
-      <div className="bg-slate-900 text-white text-xs py-1.5 px-4">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 font-semibold text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-800">
-              <Bot className="w-3.5 h-3.5 text-amber-400" />
-              AI Marking Agent
-            </span>
-            <span className="hidden sm:inline text-slate-300">
-              {t.topBarMessage}
-            </span>
-          </div>
+const SECTIONS: { label: string; icon: typeof Sun; tabs: { id: Tab; label: string }[] }[] = [
+  { label: 'Today', icon: Sun, tabs: [{ id: 'today', label: 'Today' }] },
+  { label: 'Mark', icon: Camera, tabs: [{ id: 'scanner', label: 'Scan papers' }, { id: 'review', label: 'Check marks' }] },
+  {
+    label: 'Class',
+    icon: BarChart3,
+    tabs: [
+      { id: 'insights', label: 'Results' },
+      { id: 'loop', label: 'Lesson loop' },
+      { id: 'print', label: 'Hand back' },
+      { id: 'lesson', label: '3D Lab' },
+    ],
+  },
+  { label: 'Exams', icon: FileText, tabs: [{ id: 'schemes', label: 'Exams' }] },
+];
 
-          <div className="flex items-center gap-3">
-            <InstallAppButton />
+export const Header: React.FC<HeaderProps> = ({ currentTab, setCurrentTab, onOpenOverview, batchProgress, onOpenBatch, toCheck, exams, selectedExamId, onSelectExam }) => {
+  const section = SECTIONS.find((s) => s.tabs.some((tab) => tab.id === currentTab))!;
+  const badge = (n: number) => (n > 0 ? <span className="min-w-5 px-1.5 rounded-full bg-amber-300 text-amber-950 text-[11px] leading-5 font-bold text-center">{n}</span> : null);
+
+  const mainTabs = (phone: boolean) =>
+    SECTIONS.map((s) => {
+      const active = s === section;
+      const Icon = s.icon;
+      return (
+        <button
+          key={s.label}
+          type="button"
+          aria-current={active ? 'page' : undefined}
+          onClick={() => setCurrentTab(s.tabs[0].id)}
+          className={
+            phone
+              ? `relative flex-1 flex flex-col items-center gap-0.5 py-2 text-[11px] font-bold cursor-pointer ${active ? 'text-emerald-700' : 'text-slate-600'}`
+              : `inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold transition-colors cursor-pointer ${active ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`
+          }
+        >
+          <span className={phone ? `px-4 py-1 rounded-full ${active ? 'bg-emerald-100' : ''}` : 'contents'}>
+            <Icon className={phone ? 'w-5 h-5' : 'w-4 h-4'} aria-hidden />
+          </span>
+          {s.label}
+          {s.label === 'Mark' && toCheck > 0 && (
+            <span className={phone ? 'absolute top-1 left-1/2 ml-2' : ''}>
+              {badge(toCheck)}
+              <span className="sr-only"> papers to check</span>
+            </span>
+          )}
+        </button>
+      );
+    });
+
+  return (
+    <>
+      <header className="bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-40 no-print">
+        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+          <button type="button" onClick={() => setCurrentTab('today')} className="flex items-center gap-2.5 cursor-pointer" aria-label="Saxe, go to Today">
+            <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
+              <CheckCircle2 className="w-5 h-5 stroke-[2.5]" aria-hidden />
+            </span>
+            <span className="text-xl font-extrabold tracking-tight text-slate-900">Saxe</span>
+          </button>
+
+          <nav aria-label="Main" className="hidden md:flex items-center gap-1">
+            {mainTabs(false)}
+          </nav>
+
+          <div className="flex items-center gap-2">
             {batchProgress && (
               <button
+                type="button"
                 onClick={onOpenBatch}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-200 bg-emerald-950/80 border border-emerald-800 px-2 py-0.5 rounded cursor-pointer hover:text-white"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-100 px-3 py-1.5 rounded-full cursor-pointer"
                 title="Open the class marking list"
               >
-                {batchProgress.active ? <Loader2 className="w-3 h-3 animate-spin" /> : <Users className="w-3 h-3" />}
-                Class: {batchProgress.finished}/{batchProgress.total} marked
+                {batchProgress.active ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Users className="w-3.5 h-3.5" />}
+                {batchProgress.finished}/{batchProgress.total} marked
               </button>
             )}
-            <button
-              onClick={onOpenOverview}
-              className="text-xs text-amber-300 hover:text-white underline underline-offset-2 font-medium transition-colors cursor-pointer"
-            >
-              {t.viewProjectOverview} →
+            <InstallAppButton />
+            <button type="button" onClick={onOpenOverview} aria-label="About Saxe" title="About Saxe" className="p-2 rounded-full text-slate-600 hover:bg-slate-100 cursor-pointer">
+              <Info className="w-5 h-5" />
             </button>
           </div>
         </div>
-      </div>
 
-      {/* Main Navigation Bar */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between py-3 gap-3">
-          {/* Logo & Identity */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white flex items-center justify-center shadow-md shadow-emerald-600/20">
-                <CheckCircle2 className="w-6 h-6 stroke-[2.5]" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-xl font-extrabold tracking-tight text-slate-900">
-                    Saxe
-                  </h1>
-                  <span className="text-xs font-semibold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full border border-emerald-200">
-                    AI Exam Marker
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 font-medium">
-                  {t.appTagline}
-                </p>
-              </div>
+        {section.tabs.length > 1 && (
+          <div className="border-t border-slate-100">
+            <div className="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-x-4">
+              <nav aria-label={section.label} className="flex gap-1 overflow-x-auto no-scrollbar">
+                {section.tabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-current={tab.id === currentTab ? 'page' : undefined}
+                    onClick={() => setCurrentTab(tab.id)}
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2.5 text-sm font-semibold border-b-2 cursor-pointer ${
+                      tab.id === currentTab ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tab.label}
+                    {tab.id === 'review' && badge(toCheck)}
+                  </button>
+                ))}
+              </nav>
+              {section.label === 'Class' && currentTab !== 'lesson' && (
+                <label className="flex items-center gap-2 text-xs text-slate-600 pb-2 sm:pb-0 min-w-0">
+                  <span className="shrink-0">Exam</span>
+                  <select
+                    value={selectedExamId}
+                    onChange={(e) => onSelectExam(e.target.value)}
+                    className="min-w-0 flex-1 sm:w-64 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm font-semibold text-slate-900"
+                  >
+                    {exams.map((exam) => (
+                      <option key={exam.id} value={exam.id}>
+                        {exam.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
           </div>
+        )}
+      </header>
 
-          {/* Quick Stats Ticker */}
-          <div className="hidden lg:flex items-center gap-4 bg-slate-50 border border-slate-200/80 rounded-xl px-4 py-2 text-xs">
-            <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-slate-500">{t.statPapersMarked}:</span>
-              <span className="font-bold text-slate-900 text-sm">{stats.totalMarked}</span>
-            </div>
-            <div className="h-4 w-px bg-slate-200" />
-            <div className="flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="text-slate-500">{t.statHoursSaved}:</span>
-              <span className="font-bold text-emerald-700 text-sm">~{stats.hoursSaved.toFixed(1)} hrs</span>
-            </div>
-            <div className="h-4 w-px bg-slate-200" />
-            <div>
-              <span className="text-slate-500">{t.statClassAverage}:</span>
-              <span className="font-bold text-slate-900 text-sm ml-1.5">
-                {stats.classAverage.toFixed(1)}%
-              </span>
-            </div>
-            {stats.needsReviewCount > 0 && (
-              <>
-                <div className="h-4 w-px bg-slate-200" />
-                <div className="bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-md">
-                  {stats.needsReviewCount} {t.statNeedsReview}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Navigation Tabs */}
-        <nav className="flex space-x-1 sm:space-x-2 border-t border-slate-100 pt-2 pb-1 overflow-x-auto no-scrollbar">
-          <button
-            onClick={() => setCurrentTab('scanner')}
-            className={`flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg transition-all shrink-0 cursor-pointer ${
-              currentTab === 'scanner'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Camera className="w-4 h-4" />
-            <span>{t.navScanner}</span>
-          </button>
-
-          <button
-            onClick={() => setCurrentTab('review')}
-            className={`flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg transition-all shrink-0 cursor-pointer ${
-              currentTab === 'review'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Edit3 className="w-4 h-4" />
-            <span>{t.navReview}</span>
-            {stats.needsReviewCount > 0 && (
-              <span className={`text-xs px-1.5 py-0.2 rounded-full font-bold ${
-                currentTab === 'review' ? 'bg-white text-emerald-800' : 'bg-amber-500 text-white'
-              }`}>
-                {stats.needsReviewCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setCurrentTab('insights')}
-            className={`flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg transition-all shrink-0 cursor-pointer ${
-              currentTab === 'insights'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <BarChart3 className="w-4 h-4" />
-            <span>{t.navInsights}</span>
-          </button>
-
-          <button
-            onClick={() => setCurrentTab('schemes')}
-            className={`flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg transition-all shrink-0 cursor-pointer ${
-              currentTab === 'schemes'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <FileText className="w-4 h-4" />
-            <span>{t.navExams}</span>
-          </button>
-
-          <button
-            onClick={() => setCurrentTab('print')}
-            className={`flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg transition-all shrink-0 cursor-pointer ${
-              currentTab === 'print'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Printer className="w-4 h-4" />
-            <span>{t.navPrintSlips}</span>
-          </button>
-
-          <button
-            onClick={() => setCurrentTab('lesson')}
-            className={`flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg transition-all shrink-0 cursor-pointer ${
-              currentTab === 'lesson'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Box className="w-4 h-4" />
-            <span>Teach &amp; 3D Lab</span>
-          </button>
-        </nav>
-      </div>
-    </header>
+      <nav aria-label="Main" className="md:hidden no-print fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 flex pb-[env(safe-area-inset-bottom)]">
+        {mainTabs(true)}
+      </nav>
+    </>
   );
 };
