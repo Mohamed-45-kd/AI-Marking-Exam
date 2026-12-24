@@ -359,7 +359,7 @@ const GameSection: React.FC<{ loop: LessonLoop; exam: Exam; onUpdateLoop: (loop:
   };
 
   return (
-    <section aria-label="Game" className="bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 space-y-5">
+    <section id="beat-the-mistake" aria-label="Game" className="scroll-mt-40 md:scroll-mt-32 bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 space-y-5">
       <div>
         <h2 className="text-xl font-bold text-slate-900">Play: Beat the Mistake</h2>
         <p className="text-slate-700 mt-1 max-w-prose">
@@ -421,7 +421,7 @@ const GameSection: React.FC<{ loop: LessonLoop; exam: Exam; onUpdateLoop: (loop:
           Saxe writes the rounds, then solves each one again to check it. This usually takes 10 to 30 seconds.
         </p>
       )}
-      {playing && <MistakeGame rounds={rounds} onClose={() => setPlaying(false)} />}
+      {playing && <MistakeGame rounds={rounds} closing="Now try it on your own: 3 questions on paper." onClose={() => setPlaying(false)} />}
     </section>
   );
 };
