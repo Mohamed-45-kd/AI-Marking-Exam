@@ -50,7 +50,7 @@ export const InstallAppButton: React.FC = () => {
       <button
         onClick={handleClick}
         aria-expanded={prompt ? undefined : iosHelp}
-        className="inline-flex items-center gap-1 text-xs font-semibold text-slate-900 bg-emerald-400 hover:bg-emerald-300 px-2.5 py-0.5 rounded cursor-pointer"
+        className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 bg-emerald-100 hover:bg-emerald-200 px-3 py-1.5 rounded-full cursor-pointer"
       >
         <Download className="w-3.5 h-3.5" />
         Install app

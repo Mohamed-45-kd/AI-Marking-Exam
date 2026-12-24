@@ -32,19 +32,22 @@ I teach in Somaliland myself, so this project comes from a problem I face every 
 2. The teacher takes a photo of a student's handwritten answer sheet, or uploads one.
 3. Gemini reads the handwriting, marks each answer against the scheme, gives partial credit, and writes feedback.
 4. The teacher reviews every mark and can change any of them before approving.
-5. Class Insights shows results across the class, so the teacher knows what to re-teach.
+5. The lesson loop finds the mistake most students share, drafts a 10-minute lesson and a 3-question check, then compares the same students before and after.
 
 ## Features
 
+- **Today screen:** one clear next step (check papers, teach a lesson, mark a quiz), chosen by fixed rules in `src/utils/today.ts`, not by AI.
+- **Beat the Mistake:** a team game for the projector, inside the lesson loop. The AI writes new solutions with the class's mistake hidden in them, a second AI pass solves each one without seeing the answer and drops any it disagrees with, the teacher checks each round first, and teams find, fix and explain it. No student devices, names or papers are used, and points never count as marks.
+- **Lesson loop:** Mark → Find the mistake → Teach → Check again → See the change. It uses only approved marks, and code checks each group of students against those marks. This step sends the AI answers and comments with the student's name removed (S1, S2...). The teacher checks the quiz answers before using them. The before and after compare different questions, so they are a sign of progress, not proof.
 - **Photo-to-marks:** handwriting transcription and marking in one step.
-- **Mark a whole class at once:** in Scan & Mark, choose **Whole class**, add every student's photo together, and press Start. The agent marks two papers at a time and reads each student's name from the sheet. Finished papers go straight into Teacher Review, so the teacher can start reviewing while the rest are marked. Failed papers can be retried, and the page must stay open until the batch is done.
+- **Mark a whole class at once:** in Mark, choose **Whole class**, add every student's photo together, and press Start. The agent marks two papers at a time and reads each student's name from the sheet. Finished papers go straight into Check marks, so the teacher can start reviewing while the rest are marked. Failed papers can be retried, and the page must stay open until the batch is done.
 - **Partial credit:** correct working is rewarded even when the final answer is wrong.
 - **Feedback for every lost mark:** short, student-friendly explanations.
 - **Confidence flags:** each answer is rated high / medium / low confidence; illegible handwriting is flagged for the teacher, never guessed.
 - **Teacher review and override:** AI suggests, the teacher decides.
 - **AI marking-scheme generator:** create a scheme from a topic or notes.
 - **Follow-up after approval (optional, n8n):** once the teacher approves a paper, n8n adds it to a Google Sheets class register. If the student is below the pass mark, it drafts a message to the parent and sends it only after the teacher approves it by email. See [n8n/README.md](n8n/README.md).
-- **Class Insights:** roster with scores, pass / needs-support filters.
+- **Class results:** averages and question results from approved papers only, plus a roster with pass / needs-support filters.
 - **Audio feedback:** feedback can be read aloud to students (Gemini TTS, with browser speech as fallback).
 - **PDF reports and printable student slips.**
 
@@ -105,7 +108,7 @@ AI is the core of the product: a multimodal model reads handwriting and reasons 
 - A free-tier Gemini key allows only a few requests per minute per model. A class batch reaches that limit, so the server waits for the limit to clear (Gemini says how long) and spreads calls across fallback models. A class of 40 then takes much longer than with a paid key.
 - If the browser's storage fills up, the photos of the oldest papers are dropped from storage first; their marks are kept.
 - The API has no login or rate limiting yet, so it is a demo, not a production deployment.
-- The demo includes some pre-filled sample results to show Class Insights; new papers are marked live by Gemini.
+- The demo includes some pre-filled sample results to show the Class screens; new papers are marked live by Gemini.
 
 ## Setup
 

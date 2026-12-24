@@ -756,7 +756,7 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
           })}
 
           {/* Sticky Bottom Save / Approval Action Bar */}
-          <div className="sticky bottom-4 bg-white/95 backdrop-blur-md p-4 rounded-2xl border border-slate-200 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="sticky bottom-20 md:bottom-4 bg-white/95 backdrop-blur-md p-4 rounded-2xl border border-slate-200 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-3">
             <div>
               <div className="text-xs text-slate-500">
                 Final Teacher Mark & Verification:

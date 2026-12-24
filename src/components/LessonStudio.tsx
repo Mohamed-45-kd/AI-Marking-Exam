@@ -3,25 +3,9 @@ import { Box, ExternalLink, FileText, Loader2, Printer, Sparkles } from 'lucide-
 import type { Exam } from '../types/exam';
 import { strataLink } from '../config/strata';
 import { LessonPlan, quizToExam } from '../utils/lessonQuiz';
+import { printQuiz } from '../utils/printQuiz';
 
 export type { LessonPlan };
-
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-
-/** Opens a plain page with the quiz for students, with space to answer and no answers shown. */
-function printQuiz(lesson: LessonPlan) {
-  const page = window.open('', '_blank', 'width=800,height=900');
-  if (!page) return;
-  const items = lesson.exitQuiz
-    .map((q) => `<li><p>${escapeHtml(q.questionText)} <b>[${q.maxMarks} mark${q.maxMarks === 1 ? '' : 's'}]</b></p><div class="space"></div></li>`)
-    .join('');
-  page.document.write(`<!doctype html><title>${escapeHtml(lesson.lessonTitle)}</title><style>
-    body{font:16px Arial,sans-serif;margin:40px;color:#111} h1{font-size:20px} .head{display:flex;gap:40px;margin:16px 0 24px}
-    .head span{flex:1;border-bottom:1px solid #333;padding-bottom:4px} li{margin-bottom:12px} .space{height:90px;border-bottom:1px dotted #999}
-    </style><h1>${escapeHtml(lesson.lessonTitle)}: exit quiz</h1><div class="head"><span>Name:</span><span>Roll no:</span></div><ol>${items}</ol>
-    <script>window.onload=()=>window.print()</script>`);
-  page.document.close();
-}
 
 /** Plan a lesson around the 3D anatomy model, teach with it on the projector, then mark the exit quiz with Saxe. */
 export const LessonStudio: React.FC<{ onSaveQuizAsExam: (exam: Exam) => void }> = ({ onSaveQuizAsExam }) => {
@@ -59,7 +43,7 @@ export const LessonStudio: React.FC<{ onSaveQuizAsExam: (exam: Exam) => void }> 
       <form onSubmit={generate} className="bg-white rounded-2xl p-6 border border-slate-200 shadow-xs space-y-4">
         <div>
           <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-            <Box className="w-5 h-5 text-emerald-600" /> Teach &amp; 3D Lab
+            <Box className="w-5 h-5 text-emerald-600" /> 3D Lab
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
             Type a topic. Saxe plans the lesson around a 3D model for the projector, and writes an exit quiz that it can mark after class.
@@ -172,7 +156,7 @@ export const LessonStudio: React.FC<{ onSaveQuizAsExam: (exam: Exam) => void }> 
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => printQuiz(lesson)}
+                  onClick={() => printQuiz(`${lesson.lessonTitle}: exit quiz`, lesson.exitQuiz)}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" /> Print the quiz
@@ -186,7 +170,7 @@ export const LessonStudio: React.FC<{ onSaveQuizAsExam: (exam: Exam) => void }> 
                 </button>
               </div>
               <p className="text-[11px] text-slate-500">
-                The quiz is saved in Exams &amp; Schemes with each answer labelled Check. Check them, then mark the papers as usual.
+                The quiz is saved in Exams with each answer labelled Check. Check them, then mark the papers as usual.
               </p>
             </section>
           </div>

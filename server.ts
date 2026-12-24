@@ -7,6 +7,8 @@ import { runMarkingAgent } from './server/markingAgent';
 import { PageInputError, parseDocuments, parsePages } from './server/pageInput';
 import { MAX_EXAM_FILES, readExam } from './server/examReader';
 import { LessonInputError, planLesson } from './server/lessonPlanner';
+import { ReteachInputError, findGaps, planReteach } from './server/reteachAgent';
+import { planGame } from './server/mistakeGame';
 import { MAX_PHOTOS_PER_READ, readPages } from './server/pageReader';
 import { CANDIDATE_MODELS, createModelFallback, withThinkingFallback } from './server/modelFallback';
 import { ApprovedPaperError, buildApprovedPaper, createApprovedPaperSender } from './server/approvedPaper';
@@ -76,6 +78,42 @@ app.post('/api/lesson-to-3d', async (req: Request, res: Response) => {
     if (error instanceof LessonInputError) return res.status(400).json({ error: error.message });
     console.error('Error in /api/lesson-to-3d:', error);
     res.status(500).json({ error: error?.message || 'The lesson could not be planned. Please try again.' });
+  }
+});
+
+// The lesson loop: finds the mistakes a class shares. The app sends students as S1, S2..., never their names.
+app.post('/api/find-gaps', async (req: Request, res: Response) => {
+  try {
+    const { subject, gradeClass, questions, lost } = req.body;
+    res.json({ gaps: await findGaps({ generate: generateContentWithFallback, subject, gradeClass, questions, lost }) });
+  } catch (error: any) {
+    if (error instanceof ReteachInputError) return res.status(400).json({ error: error.message });
+    console.error('Error in /api/find-gaps:', error);
+    res.status(500).json({ error: error?.message || 'The mistakes could not be found. Please try again.' });
+  }
+});
+
+// Plans a 10-minute lesson and a 3-question check for one mistake.
+app.post('/api/plan-reteach', async (req: Request, res: Response) => {
+  try {
+    const { subject, gradeClass, questions, gap } = req.body;
+    res.json({ plan: await planReteach({ generate: generateContentWithFallback, subject, gradeClass, questions, gap }) });
+  } catch (error: any) {
+    if (error instanceof ReteachInputError) return res.status(400).json({ error: error.message });
+    console.error('Error in /api/plan-reteach:', error);
+    res.status(500).json({ error: error?.message || 'The lesson could not be planned. Please try again.' });
+  }
+});
+
+// Writes the rounds of the "Beat the Mistake" team game for one mistake.
+app.post('/api/plan-game', async (req: Request, res: Response) => {
+  try {
+    const { subject, gradeClass, questions, gap } = req.body;
+    res.json({ rounds: await planGame({ generate: generateContentWithFallback, subject, gradeClass, questions, gap }) });
+  } catch (error: any) {
+    if (error instanceof ReteachInputError) return res.status(400).json({ error: error.message });
+    console.error('Error in /api/plan-game:', error);
+    res.status(500).json({ error: error?.message || 'The game could not be made. Please try again.' });
   }
 });
 
