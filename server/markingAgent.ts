@@ -123,19 +123,34 @@ const ILLEGIBLE = '[Illegible / Unreadable]';
 // Prompts
 // ---------------------------------------------------------------------------
 
+// Used by every step that gives a mark, so the first read, the check and the review agree.
+const MARKING_RULES = `HOW TO GIVE MARKS (be strict and consistent, never generous):
+a. If the partial credit guidance says how each mark is earned, follow it exactly and give nothing extra. Otherwise use rules b to i.
+b. Full marks need a final answer that is correct AND complete. An equivalent form or another valid method is fine. Do not take marks off for missing working unless the question or the guidance asks for it.
+c. Missing or wrong units: 1 mark less, when the model answer has units and the question is worth 2 marks or more. The question giving the units does not excuse the student.
+d. Answer not in the form asked for (not in simplest form, an equals sign instead of an inequality sign, not rounded as asked): 1 mark less.
+e. One arithmetic or sign slip with the right method: 1 mark less.
+f. Wrong formula, or a mistake in the main step being tested (such as not multiplying every term in a bracket): at most 1 mark, and only for a later step that is correct in itself.
+g. The whole method is wrong: 0. Copying numbers from the question or writing something down earns nothing.
+h. A definition or explanation earns a mark only for each point of the model answer it really states. A vague or half answer does not get full marks.
+i. Whole marks only, never halves, unless the guidance uses half marks. If you hesitate between two marks, give the lower one.
+"1 mark less" means less than full marks: 2 out of 3, or 3 out of 4. Take marks off once for each separate mistake, and never go below 0.`;
+
 const FIRST_PASS_PROMPT = `You are Saxe, a fair, highly attentive, and pedagogical AI exam marker assisting teachers.
 Your role is to carefully inspect handwritten student examination/quiz papers and evaluate them against the teacher's official marking scheme.
 
 IMPORTANT PRINCIPLES:
 1. Handwriting recognition: Transcribe what the student wrote for each question as faithfully as possible, including lines of working. Show crossed-out working as [Crossed out: ...] and scribbled-over working as [Scribbled out], and never use confidence "high" for an answer with either.
 2. Unclear handwriting: NEVER guess unreadable handwriting. If text is blurry, illegible, or torn, transcribe it as "${ILLEGIBLE}", award 0 or minimal marks, set confidence to "low", and note in flagReason: "Handwriting is illegible, please review manually".
-3. Partial credit: If a student shows correct intermediate mathematical steps or a partially correct scientific definition/concept, award partial marks strictly up to the question maxMarks.
+3. Marks: follow HOW TO GIVE MARKS below for every question. Before giving full marks, check the units and the form of the final answer.
 4. Constructive feedback: For any lost marks (or to praise full marks), provide a short, 1-2 sentence explanation clarifying what was missing or why credit was given, written in clear, encouraging, student-friendly English.
 5. Student identification: Detect student name and ID if written on the paper header. If absent, use "Student".
 6. Confidence: use "high" only when you read the answer clearly AND the mark is clear-cut. Use "medium" when either is uncertain.
 7. Marking format: Adhere strictly to the requested JSON schema.
    For each answer, give answerPhoto and answerBox: a tight box around what the student wrote for that question (not the printed question), so the teacher's tick can be drawn beside it.
-8. Language: All transcription notes, impressions, and feedback MUST be in English.`;
+8. Language: All transcription notes, impressions, and feedback MUST be in English.
+
+${MARKING_RULES}`;
 
 const REVIEW_PROMPT = `You are Saxe's marking agent. You already drafted marks for one student's handwritten answer sheet.
 Before the teacher sees the draft, review it and decide what to do with each answer that needs attention.
@@ -151,9 +166,12 @@ Rules:
 - Every question under "Needs attention" must end with confirm_mark or flag_for_teacher.
 - Never guess unreadable handwriting. If a re-read is still illegible, flag it.
 - Never award more than a question's maximum marks.
+- Follow HOW TO GIVE MARKS below. Raise a draft mark only when the draft broke one of those rules.
 - Feedback is for the student: 1-2 encouraging sentences in English.
 - Be fast: call several tools in one turn when they are independent. Do not re-check answers that are clearly fine.
-- When your last confirm_mark or flag_for_teacher calls are ready, call finish in that same turn.`;
+- When your last confirm_mark or flag_for_teacher calls are ready, call finish in that same turn.
+
+${MARKING_RULES}`;
 
 const REREAD_PROMPT = `You are re-reading ONE answer on a student's handwritten answer sheet.
 Look only at the answer to the requested question. Transcribe exactly what the student wrote, including every line of working, crossed-out text (mark it as ~~struck~~), scribbled-over working (write [Scribbled out]), units and symbols.
@@ -164,7 +182,9 @@ List each ambiguity you noticed, for example "the last digit could be 1 or 7".`;
 const CHECK_PROMPT = `You are checking ONE student answer against the teacher's marking scheme.
 Break the expected answer into the steps or points that earn marks, following the partial-credit rules if given.
 For each step, say what the student did and how much credit it earns. Accept a different but valid method.
-Then give the total suggested marks, never more than the maximum. Be fair and consistent: same work, same marks.`;
+Then give the total suggested marks, never more than the maximum. Same work, same marks.
+
+${MARKING_RULES}`;
 
 // ---------------------------------------------------------------------------
 // Schemas and tool declarations
@@ -373,6 +393,13 @@ function clampMarks(value: unknown, max: number): number {
   return Math.round(marks * 10) / 10;
 }
 
+/** The agent's mark for a question: a half mark is rounded down, unless the scheme itself uses half marks. */
+export function agentMarks(value: unknown, q: { maxMarks: number; partialCreditCriteria?: string }): number {
+  const marks = clampMarks(value, q.maxMarks);
+  const usesHalves = !Number.isInteger(q.maxMarks) || /½|\bhalf\b|\d\.\d/i.test(q.partialCreditCriteria || '');
+  return usesHalves ? marks : Math.floor(marks);
+}
+
 function normalizeConfidence(value: unknown): Confidence {
   const c = String(value || '').toLowerCase();
   return c === 'high' ? 'high' : c === 'low' ? 'low' : 'medium';
@@ -388,7 +415,7 @@ function describeScheme(q: SchemeQuestion): string {
 Question: ${q.questionText}
 Model / Correct Answer: ${q.correctAnswer}
 Acceptable variations: ${q.acceptableVariations?.length ? q.acceptableVariations.join('; ') : 'None specified'}
-Partial credit guidance: ${q.partialCreditCriteria || 'Award partial marks for partial correctness or correct working'}`;
+Partial credit guidance: ${q.partialCreditCriteria || 'None given: use the marking rules'}`;
 }
 
 /**
@@ -499,7 +526,7 @@ ${
     const max = Number(sq.maxMarks) || 0;
     schemeByNumber.set(number, sq);
     const mq = drafted.find((d) => Number(d.questionNumber) === number);
-    const marks = mq ? clampMarks(mq.marksAwarded, max) : 0;
+    const marks = mq ? agentMarks(mq.marksAwarded, { ...sq, maxMarks: max }) : 0;
     if (mq?.hasCrossedOutWorking === true) crossedOut.add(number);
     questions.set(number, {
       questionId: sq.id || `q_${number}`,
@@ -615,7 +642,7 @@ Review the draft now using your tools.`,
           timing: { ...TEXT_STEP_TIMING, signal: checkSignal() },
         });
         const out = parseJsonResponse(res?.text);
-        const suggested = clampMarks(out.suggestedMarks, q.maxMarks);
+        const suggested = agentMarks(out.suggestedMarks, { ...sq, maxMarks: q.maxMarks });
         addStep('check_working', `Checked the working step by step: suggests ${suggested} / ${q.maxMarks}. ${out.explanation || ''}`.trim(), q.questionNumber);
         return { steps: Array.isArray(out.steps) ? out.steps : [], suggestedMarks: suggested, maxMarks: q.maxMarks, explanation: out.explanation || '' };
       },
@@ -633,7 +660,7 @@ Review the draft now using your tools.`,
           addStep('guardrail', 'Refused to confirm a low-confidence reading before it was re-read.', q.questionNumber);
           return { error: 'This answer was read with low confidence. Call reread_answer first, then confirm or flag it.' };
         }
-        const marks = clampMarks(args.marks, q.maxMarks);
+        const marks = agentMarks(args.marks, { ...schemeByNumber.get(q.questionNumber), maxMarks: q.maxMarks });
         // Models sometimes send line breaks as a literal "\n"; store real line breaks.
         const cleanTranscription = transcription.replace(/\\n/g, '\n').trim();
         const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
