@@ -2,11 +2,13 @@ import React, { useRef, useState } from 'react';
 import { Camera, CheckCircle2, Images, Loader2, Undo2 } from 'lucide-react';
 import { Exam } from '../types/exam';
 import { MAX_PAGES_PER_PAPER, PacketScanner } from '../hooks/usePacketScanner';
+import { NameCover, coverPercent } from '../utils/nameCover';
+import { CoveredPhoto } from './NameCoverCard';
 
 const QUICK_SIZES = [1, 2, 3, 4, 5, 6];
 
 /** Photograph each student's pages in turn. A student's paper is marked as soon as their last page is taken. */
-export const PacketScannerPanel: React.FC<{ scanner: PacketScanner; exam: Exam }> = ({ scanner, exam }) => {
+export const PacketScannerPanel: React.FC<{ scanner: PacketScanner; exam: Exam; cover: NameCover }> = ({ scanner, exam, cover }) => {
   const camera = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -69,8 +71,8 @@ export const PacketScannerPanel: React.FC<{ scanner: PacketScanner; exam: Exam }
             Student {studentNumber} · Page {Math.min(taken + 1, pagesPerExam)} of {pagesPerExam}
           </div>
           <div className="text-xs text-emerald-800 mt-0.5">
-            {sent > 0 ? `${sent} ${sent === 1 ? 'paper' : 'papers'} sent to marking. ` : ''}
-            Saxe reads the name from the paper.
+            {sent > 0 ? `${sent} ${sent === 1 ? 'paper' : 'papers'} ${cover.on ? 'added' : 'sent to marking'}. ` : ''}
+            {cover.on ? 'Names stay hidden. Check the covers below, then press Start.' : 'Saxe reads the name from the paper.'}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -100,7 +102,11 @@ export const PacketScannerPanel: React.FC<{ scanner: PacketScanner; exam: Exam }
         <div className="flex flex-wrap items-end gap-3">
           {current.pages.map((p, i) => (
             <figure key={p.id} className="w-20">
-              <img src={p.dataUrl} alt={`Student ${current.studentNumber}, page ${i + 1}`} className="w-20 h-26 object-cover object-top rounded border border-slate-300" />
+              {cover.on ? (
+                <CoveredPhoto src={p.dataUrl} alt={`Student ${current.studentNumber}, page ${i + 1}`} percent={coverPercent(cover, i)} className="rounded border border-slate-300" />
+              ) : (
+                <img src={p.dataUrl} alt={`Student ${current.studentNumber}, page ${i + 1}`} className="w-20 h-26 object-cover object-top rounded border border-slate-300" />
+              )}
               <figcaption className="text-xs text-slate-600 mt-1 flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Page {i + 1}
               </figcaption>
@@ -117,15 +123,16 @@ export const PacketScannerPanel: React.FC<{ scanner: PacketScanner; exam: Exam }
               onClick={scanner.finishStudent}
               className="px-3 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg cursor-pointer"
             >
-              Mark with {taken} {taken === 1 ? 'page' : 'pages'}
+              {cover.on ? 'Add' : 'Mark'} with {taken} {taken === 1 ? 'page' : 'pages'}
             </button>
           </div>
         </div>
       )}
 
       <p className="text-xs text-slate-500">
-        Photograph one student at a time, page 1 first. Saxe checks the name and page numbers on every page and warns you if a page
-        looks skipped or taken twice.
+        {cover.on
+          ? 'Photograph one student at a time, page 1 first. With names hidden, Saxe cannot warn you if a page belongs to another student.'
+          : 'Photograph one student at a time, page 1 first. Saxe checks the name and page numbers on every page and warns you if a page looks skipped or taken twice.'}
       </p>
     </div>
   );

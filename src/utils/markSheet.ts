@@ -1,4 +1,5 @@
 import { Exam, StudentSubmission } from '../types/exam';
+import { NameCover, coverMissed, coverPercent, coverPhoto, flagHiddenAnswers } from './nameCover';
 
 // The agent makes several model calls per paper and retries when Gemini is busy, so allow up to 5 minutes.
 export const MARKING_TIMEOUT_MS = 300000;
@@ -66,11 +67,23 @@ export interface MarkSheetResult {
   pageWarnings?: string[];
 }
 
-/** Send one paper (one photo per page, in order) to the marking agent. A paper in a class batch may wait
+/** Send one paper (one photo per page, in order) to the marking agent, with the student's name covered if asked. A paper in a class batch may wait
  * for Gemini's rate limit; a single paper gives up sooner. Throws with a readable message on failure. */
-export async function markSheet(pageDataUrls: string[], exam: Exam, signal?: AbortSignal, batch = false): Promise<MarkSheetResult> {
-  const pages = await Promise.all(pageDataUrls.map((url) => downscaleImageForUpload(url)));
-  return postJson('/api/mark-sheet', { pages, markingScheme: exam, batch }, 'Marking failed', signal);
+export async function markSheet(pageDataUrls: string[], exam: Exam, cover: NameCover, signal?: AbortSignal, batch = false): Promise<MarkSheetResult> {
+  const pages = await Promise.all(
+    pageDataUrls.map(async (url, i) => {
+      const page = await downscaleImageForUpload(url);
+      const percent = coverPercent(cover, i);
+      return percent > 0 ? coverPhoto(page, percent) : page;
+    }),
+  );
+  const result = await postJson<MarkSheetResult>('/api/mark-sheet', { pages, markingScheme: exam, batch }, 'Marking failed', signal);
+  if (!cover.on) return result;
+  result.markedQuestions = flagHiddenAnswers(result.markedQuestions);
+  const missed = coverMissed(cover, result.detectedStudentName);
+  // On a covered paper, a "name" such as the text on the cover is not a name.
+  if (!missed.length) result.detectedStudentName = '';
+  return missed.length ? { ...result, pageWarnings: [...missed, ...(result.pageWarnings || [])] } : result;
 }
 
 /** POST JSON and return the reply, or throw the server's own error message. */

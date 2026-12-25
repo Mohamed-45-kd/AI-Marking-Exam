@@ -11,7 +11,9 @@ import { generateSyntheticSheetDataUrl } from '../utils/sheetCanvasGenerator';
 import { downloadStudentPdf } from '../utils/pdfGenerator';
 import { MARKING_TIMEOUT_MS, downscaleImageForUpload, hasLowConfidence, markSheet } from '../utils/markSheet';
 import { ClassBatch } from '../hooks/useClassBatch';
+import { coverPercent } from '../utils/nameCover';
 import { ClassBatchPanel } from './ClassBatchPanel';
+import { CoveredPhoto, NameCoverCard } from './NameCoverCard';
 
 /** Most photos for one student's paper; the server takes up to 12. */
 const MAX_PAGES = 12;
@@ -216,7 +218,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
     const timeoutId = setTimeout(() => controller.abort(), MARKING_TIMEOUT_MS);
 
     try {
-      const result = await markSheet(pages, currentExam, controller.signal);
+      const result = await markSheet(pages, currentExam, batch.cover, controller.signal);
 
       clearTimeout(timer1);
       clearTimeout(timer2);
@@ -234,6 +236,8 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
         id: `sub_${Date.now()}`,
         examId: currentExam.id,
         studentName: finalName,
+        ...(batch.cover.on ? { nameCovered: true, nameNeedsCheck: !studentDetails.studentName.trim() } : {}),
+        ...(result.pageWarnings?.length ? { pageWarnings: result.pageWarnings } : {}),
         studentId: finalId,
         gradeClass: studentDetails.gradeClass || currentExam.gradeClass,
         examDate: studentDetails.examDate,
@@ -249,7 +253,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
         overallImpression: result.overallImpression || '',
         agentTrace: result.agentTrace,
         agentSummary: result.agentSummary,
-        status: lowConfidence ? 'flagged' : 'ai_draft',
+        status: lowConfidence || result.pageWarnings?.length ? 'flagged' : 'ai_draft',
         markedAt: new Date().toISOString(),
       };
 
@@ -353,6 +357,8 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
         <p className="text-center text-xs text-slate-600">One student with several pages? Add every page here, in order. For a pile of papers, use Whole class.</p>
       )}
 
+      <NameCoverCard cover={batch.cover} onChange={batch.setCover} disabled={isProcessing || batch.counts.marking > 0 || Boolean(batch.sorter.reading)} />
+
       {mode === 'class' ? (
         <ClassBatchPanel batch={batch} exam={currentExam} onOpenSubmission={onOpenSubmission} />
       ) : (
@@ -383,9 +389,13 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
                 }}
               >
                 {pages.length === 1 ? (
-                  <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-[3/4] flex items-center justify-center">
-                    <img src={pages[0]} alt="Page 1 of the answer sheet" className="w-full h-full object-contain" />
-                    <div className="absolute top-3 right-3 bg-slate-900/75 backdrop-blur-xs text-white text-xs px-2.5 py-1 rounded-full font-medium flex items-center gap-1.5">
+                  <div className={`relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 ${batch.cover.on ? '' : 'aspect-[3/4]'} flex items-center justify-center`}>
+                    {batch.cover.on ? (
+                      <CoveredPhoto src={pages[0]} alt="Page 1 of the answer sheet" percent={coverPercent(batch.cover, 0)} className="w-full" />
+                    ) : (
+                      <img src={pages[0]} alt="Page 1 of the answer sheet" className="w-full h-full object-contain" />
+                    )}
+                    <div className="absolute bottom-3 right-3 bg-slate-900/75 backdrop-blur-xs text-white text-xs px-2.5 py-1 rounded-full font-medium flex items-center gap-1.5">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                       <span>Page 1 ready</span>
                     </div>
@@ -394,9 +404,13 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
                   <ol className="grid grid-cols-2 sm:grid-cols-3 gap-3" aria-label="Pages of this student's paper, in order">
                     {pages.map((url, i) => (
                       <li key={`${i}-${url.length}`} className="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
-                        <div className="relative aspect-[3/4] bg-slate-100">
-                          <img src={url} alt={`Page ${i + 1} of ${pages.length}`} className="w-full h-full object-contain" />
-                          <span className="absolute top-1.5 left-1.5 bg-slate-900/80 text-white text-[11px] font-bold px-2 py-0.5 rounded-full">Page {i + 1}</span>
+                        <div className={`relative bg-slate-100 ${batch.cover.on ? '' : 'aspect-[3/4]'}`}>
+                          {batch.cover.on ? (
+                            <CoveredPhoto src={url} alt={`Page ${i + 1} of ${pages.length}`} percent={coverPercent(batch.cover, i)} />
+                          ) : (
+                            <img src={url} alt={`Page ${i + 1} of ${pages.length}`} className="w-full h-full object-contain" />
+                          )}
+                          <span className="absolute bottom-1.5 left-1.5 bg-slate-900/80 text-white text-[11px] font-bold px-2 py-0.5 rounded-full">Page {i + 1}</span>
                         </div>
                         <div className="flex items-center justify-between px-1.5 py-1">
                           <button type="button" onClick={() => movePage(i, i - 1)} disabled={i === 0} aria-label={`Move page ${i + 1} earlier`} className="p-1.5 rounded-md text-slate-600 hover:bg-slate-200 disabled:opacity-30 cursor-pointer disabled:cursor-default">

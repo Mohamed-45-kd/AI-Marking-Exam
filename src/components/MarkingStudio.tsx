@@ -11,6 +11,7 @@ import { translations as t } from '../translations/i18n';
 import { downloadStudentPdf } from '../utils/pdfGenerator';
 import { MarkedPhoto } from './MarkedPhoto';
 import { FollowUpState } from '../utils/followUp';
+import { withoutName } from '../utils/lessonLoop';
 
 interface MarkingStudioProps {
   submission: StudentSubmission;
@@ -150,7 +151,7 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
       const response = await fetch('/api/speak-feedback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, voice: 'Kore' }),
+        body: JSON.stringify({ text: submission.nameCovered ? withoutName(text, submission.studentName) : text, voice: 'Kore' }),
       });
 
       if (response.ok) {
@@ -269,10 +270,10 @@ export const MarkingStudio: React.FC<MarkingStudioProps> = ({
                     <button
                       onClick={() => setIsEditingStudentInfo(true)}
                       className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-300 cursor-pointer hover:bg-amber-100"
-                      title="Saxe could not find a name on this sheet, so it used the photo's file name. Click to enter the student's name."
+                      title={submission.nameCovered ? "Click to enter the student's name. It stays on this device." : "Saxe could not find a name on this sheet, so it used the photo's file name. Click to enter the student's name."}
                     >
                       <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                      No name on the sheet: check it
+                      {submission.nameCovered ? 'Name hidden from the AI: type it' : 'No name on the sheet: check it'}
                     </button>
                   )}
                 </>

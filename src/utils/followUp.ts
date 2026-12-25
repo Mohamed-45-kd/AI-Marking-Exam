@@ -1,4 +1,5 @@
 import { Exam, StudentSubmission } from '../types/exam';
+import { withoutName } from './lessonLoop';
 
 /** Where sending an approved paper to the follow-up workflow (n8n) has got to. */
 export type FollowUpState = { status: 'sending' } | { status: 'failed'; error: string };
@@ -9,6 +10,9 @@ export type FollowUpState = { status: 'sending' } | { status: 'failed'; error: s
  */
 export async function sendFollowUp(submission: StudentSubmission, exam: Exam): Promise<boolean> {
   const topicById = new Map(exam.questions.map((q) => [q.id, q.topic]));
+
+  // n8n uses an AI to draft its messages, so a name hidden from the AI is not sent there either.
+  const covered = submission.nameCovered === true;
 
   let response: Response;
   try {
@@ -23,14 +27,14 @@ export async function sendFollowUp(submission: StudentSubmission, exam: Exam): P
         subject: exam.subject,
         gradeClass: submission.gradeClass || exam.gradeClass,
         passThreshold: exam.passThreshold,
-        studentName: submission.studentName,
+        studentName: covered ? submission.studentId || 'Student' : submission.studentName,
         studentId: submission.studentId,
         questions: submission.markedQuestions.map((q) => ({
           number: q.questionNumber,
           topic: topicById.get(q.questionId),
           marks: q.marksAwarded,
           maxMarks: q.maxMarks,
-          feedback: q.feedback,
+          feedback: covered ? withoutName(q.feedback || '', submission.studentName) : q.feedback,
         })),
       }),
     });

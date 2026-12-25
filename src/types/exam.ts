@@ -77,6 +77,8 @@ export interface StudentSubmission {
   studentName: string;
   /** True when no name was found on the sheet and a placeholder (such as the photo's file name) was used. */
   nameNeedsCheck?: boolean;
+  /** True when the teacher hid the name from the AI. Later steps must not send the name either. */
+  nameCovered?: boolean;
   /** Problems the agent saw with the pages, such as a page taken twice or another student's page. */
   pageWarnings?: string[];
   studentId?: string;

@@ -6,6 +6,8 @@ import {
 import { Exam } from '../types/exam';
 import { PageSorterPanel } from './PageSorterPanel';
 import { PacketScannerPanel } from './PacketScannerPanel';
+import { coverPercent } from '../utils/nameCover';
+import { CoveredPhoto } from './NameCoverCard';
 import { BATCH_CONCURRENCY, BatchItem, ClassBatch } from '../hooks/useClassBatch';
 
 interface ClassBatchPanelProps {
@@ -88,8 +90,8 @@ export const ClassBatchPanel: React.FC<ClassBatchPanelProps> = ({ batch, exam, o
           ))}
         </div>
       )}
-      {severalPages && !sortAfter && <PacketScannerPanel scanner={batch.scanner} exam={exam} />}
-      {severalPages && sortAfter && <PageSorterPanel sorter={batch.sorter} exam={exam} />}
+      {severalPages && !sortAfter && <PacketScannerPanel scanner={batch.scanner} exam={exam} cover={batch.cover} />}
+      {severalPages && sortAfter && <PageSorterPanel sorter={batch.sorter} exam={exam} namesHidden={batch.cover.on} />}
 
       {/* Upload */}
       <div className={`${severalPages ? 'hidden ' : ''}bg-white rounded-2xl p-5 border border-slate-200 shadow-xs`}>
@@ -129,7 +131,8 @@ export const ClassBatchPanel: React.FC<ClassBatchPanelProps> = ({ batch, exam, o
           </h3>
           <p className="text-xs text-slate-500 max-w-md mt-1">
             Select or drop all the photos at once. Each paper is marked against{' '}
-            <strong className="text-slate-700">{exam.title}</strong>, and the agent reads the student’s name from the sheet.
+            <strong className="text-slate-700">{exam.title}</strong>
+            {batch.cover.on ? '. Names are hidden from the AI, so you type them in afterwards.' : ', and the agent reads the student’s name from the sheet.'}
           </p>
         </div>
 
@@ -211,6 +214,30 @@ export const ClassBatchPanel: React.FC<ClassBatchPanelProps> = ({ batch, exam, o
           <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
             <div className="h-full bg-emerald-500 transition-all duration-500" style={{ width: `${progressPct}%` }} />
           </div>
+
+          {batch.cover.on && counts.waiting > 0 && (
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold text-slate-800">What the AI will see. Check these before you press Start.</h4>
+              <ul className="flex flex-wrap items-start gap-2 max-h-96 overflow-y-auto">
+                {items.flatMap((item, index) =>
+                  item.status !== 'waiting'
+                    ? []
+                    : item.pages.map((page, i) => (
+                        <li key={`${item.id}-${i}`} className="w-36 text-[11px] text-slate-600">
+                          <CoveredPhoto
+                            src={page}
+                            alt={`Paper ${index + 1}, page ${i + 1}, as the AI will see it`}
+                            percent={coverPercent(batch.cover, i)}
+                            className="rounded border border-slate-300"
+                          />
+                          Paper {index + 1}
+                          {item.pages.length > 1 && `, page ${i + 1}`}
+                        </li>
+                      )),
+                )}
+              </ul>
+            </div>
+          )}
 
           <ul className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
             {items.map((item, index) => (
