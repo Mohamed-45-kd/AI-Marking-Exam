@@ -7,14 +7,14 @@ import { PageInfo, groupWarnings } from '../utils/groupPages';
 const MAX_PAGES = 12; // most pages the server accepts for one paper
 
 /** Exams with several pages: add every photo, sort them by student, check the groups, then mark. */
-export const PageSorterPanel: React.FC<{ sorter: PageSorter; exam: Exam }> = ({ sorter, exam }) => {
+export const PageSorterPanel: React.FC<{ sorter: PageSorter; exam: Exam; namesHidden: boolean }> = ({ sorter, exam, namesHidden }) => {
   const [zoomed, setZoomed] = useState<PagePhoto | null>(null);
   return (
     <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-4">
       {sorter.groups ? (
-        <GroupReview sorter={sorter} onZoom={setZoomed} />
+        <GroupReview sorter={sorter} onZoom={setZoomed} namesHidden={namesHidden} />
       ) : (
-        <PhotoPile sorter={sorter} exam={exam} onZoom={setZoomed} />
+        <PhotoPile sorter={sorter} exam={exam} onZoom={setZoomed} namesHidden={namesHidden} />
       )}
       {zoomed && (
         <div
@@ -38,7 +38,7 @@ export const PageSorterPanel: React.FC<{ sorter: PageSorter; exam: Exam }> = ({ 
   );
 };
 
-const PhotoPile: React.FC<{ sorter: PageSorter; exam: Exam; onZoom: (p: PagePhoto) => void }> = ({ sorter, exam, onZoom }) => {
+const PhotoPile: React.FC<{ sorter: PageSorter; exam: Exam; onZoom: (p: PagePhoto) => void; namesHidden: boolean }> = ({ sorter, exam, onZoom, namesHidden }) => {
   const input = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [size, setSize] = useState(3);
@@ -115,7 +115,7 @@ const PhotoPile: React.FC<{ sorter: PageSorter; exam: Exam; onZoom: (p: PagePhot
 
           <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-200">
             <button
-              disabled={Boolean(reading) || preparing}
+              disabled={Boolean(reading) || preparing || namesHidden}
               onClick={() => void sorter.sortWithAi(exam)}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer disabled:opacity-60"
             >
@@ -123,7 +123,7 @@ const PhotoPile: React.FC<{ sorter: PageSorter; exam: Exam; onZoom: (p: PagePhot
               <span aria-live="polite">{reading ? `Reading photos: ${reading.done} of ${reading.total}` : 'Sort pages by student'}</span>
             </button>
             <span className="text-xs text-slate-600">
-              or, if every paper has the same number of pages in order:
+              {namesHidden ? 'Off while names are hidden, because it reads the names. Give every paper the same number of pages, in order:' : 'or, if every paper has the same number of pages in order:'}
             </span>
             <label className="inline-flex items-center gap-2 text-xs text-slate-700">
               <input
@@ -144,7 +144,7 @@ const PhotoPile: React.FC<{ sorter: PageSorter; exam: Exam; onZoom: (p: PagePhot
               Group without AI
             </button>
           </div>
-          <p className="text-xs text-slate-500">
+          <p className={`text-xs text-slate-500 ${namesHidden ? 'hidden' : ''}`}>
             Sorting uses {Math.ceil(photos.length / PHOTOS_PER_READ)} AI {photos.length > PHOTOS_PER_READ ? 'requests' : 'request'}. You check the
             groups before anything is marked.
           </p>
@@ -154,7 +154,7 @@ const PhotoPile: React.FC<{ sorter: PageSorter; exam: Exam; onZoom: (p: PagePhot
   );
 };
 
-const GroupReview: React.FC<{ sorter: PageSorter; onZoom: (p: PagePhoto) => void }> = ({ sorter, onZoom }) => {
+const GroupReview: React.FC<{ sorter: PageSorter; onZoom: (p: PagePhoto) => void; namesHidden: boolean }> = ({ sorter, onZoom, namesHidden }) => {
   const groups = sorter.groups!;
   const exam = sorter.exam!;
   const photoById = new Map(sorter.photos.map((p) => [p.id, p]));
@@ -215,7 +215,7 @@ const GroupReview: React.FC<{ sorter: PageSorter; onZoom: (p: PagePhoto) => void
                 <input
                   value={g.studentName}
                   onChange={(e) => sorter.editGroup(g.id, { studentName: e.target.value })}
-                  placeholder={sorter.sortedByAi ? 'Student name' : 'Name is read while marking'}
+                  placeholder={sorter.sortedByAi || namesHidden ? 'Student name' : 'Name is read while marking'}
                   aria-label={`Name on paper ${gi + 1}`}
                   className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-semibold w-56 max-w-full bg-white"
                 />

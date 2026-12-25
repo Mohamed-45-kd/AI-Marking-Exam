@@ -97,6 +97,7 @@ AI is the core of the product: a multimodal model reads handwriting and reasons 
 - **No guessing:** unclear handwriting is flagged instead of invented.
 - **Correct totals:** arithmetic is done in code, not by the AI.
 - **API key stays on the server:** the Gemini key is read from an environment variable on the backend and is never sent to the browser or committed to the repo.
+- **Names can be hidden from the AI:** switch on **Hide student names from the AI** in Mark and set how much of the top of the page to cover. The cover is painted into the copy that is uploaded, so the name in that area never leaves the device; the teacher still sees it and types it in. If a photo cannot be covered, nothing is sent. The voice reader and the n8n follow-up do not get the name of a covered paper either. It is off by default, and a name written lower down the page is not covered, so check the photos before marking. On a covered paper, every empty answer is flagged, because it may be under the cover. The handwriting itself is still sent.
 - **Minimal data:** results are stored only in the teacher's own browser, and Saxe's server keeps no student data. If the optional n8n follow-up is switched on, approved results (name, ID, marks, topics and feedback, never the photo) also go to your n8n, Google Sheets, Gmail and Gemini accounts.
 
 ## Known limitations

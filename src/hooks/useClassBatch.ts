@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Exam, StudentSubmission } from '../types/exam';
 import { hasLowConfidence, markSheet, readImageFile } from '../utils/markSheet';
+import { NameCover, loadCover, saveCover } from '../utils/nameCover';
 import { PageSorter, usePageSorter } from './usePageSorter';
 import { PacketScanner, usePacketScanner } from './usePacketScanner';
 
@@ -47,6 +48,9 @@ export interface BatchItem {
 }
 
 export interface ClassBatch {
+  /** Whether student names are hidden before photos are sent, and how much of the page is covered. */
+  cover: NameCover;
+  setCover: (cover: NameCover) => void;
   /** Sorts the photos of a multi-page exam before they join the queue. */
   sorter: PageSorter;
   /** Photographs each student's pages in turn and queues each paper when it is complete. */
@@ -70,6 +74,14 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
   const [items, setItems] = useState<BatchItem[]>([]);
   const [running, setRunning] = useState(false);
   const [preparing, setPreparing] = useState(false);
+  const [cover, setCoverState] = useState<NameCover>(loadCover);
+  // The live setting, so a paper that starts marking later is covered as the teacher last chose.
+  const coverRef = useRef(cover);
+  const setCover = (next: NameCover) => {
+    coverRef.current = next;
+    setCoverState(next);
+    saveCover(next);
+  };
 
   // Always call the latest callback, even from a paper that started marking several renders ago.
   const onSubmissionRef = useRef(onSubmission);
@@ -83,8 +95,9 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
   const markOne = useCallback(async (item: BatchItem) => {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), BATCH_PAPER_TIMEOUT_MS);
+    const nameCover = coverRef.current;
     try {
-      const result = await markSheet(item.pages, item.exam, controller.signal, true);
+      const result = await markSheet(item.pages, item.exam, nameCover, controller.signal, true);
       const rawName = (item.confirmedName || result.detectedStudentName || '').trim();
       const detectedName = PLACEHOLDER_NAME.test(rawName) ? '' : rawName;
       const studentName = detectedName || fileBaseName(item.fileName) || 'Student';
@@ -95,6 +108,7 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
         examId: item.exam.id,
         studentName,
         nameNeedsCheck: !detectedName,
+        ...(nameCover.on ? { nameCovered: true } : {}),
         studentId: (item.confirmedId || result.detectedStudentId || '').trim(),
         gradeClass: item.exam.gradeClass,
         examDate: new Date().toISOString().split('T')[0],
@@ -102,7 +116,7 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
         guardianContact: '',
         notes: detectedName
           ? `Marked with the class batch (${item.pages.length > 1 ? `${item.pages.length} pages, first photo` : 'photo'}: ${item.fileName}).`
-          : `Marked with the class batch. No name was found on the sheet, so the photo's file name (${item.fileName}) was used. Please check it.`,
+          : `Marked with the class batch. ${nameCover.on ? 'The name was hidden from the AI' : 'No name was found on the sheet'}, so ${item.fileName} was used. Please type the name.`,
         imageUri: item.pages[0],
         ...(item.pages.length > 1 ? { extraPages: item.pages.slice(1) } : {}),
         markedQuestions: result.markedQuestions,
@@ -229,8 +243,9 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
         status: 'waiting',
       },
     ]);
-    // Mark in the background while the teacher photographs the next student.
-    setRunning(true);
+    // Mark in the background while the teacher photographs the next student. With names covered,
+    // the teacher checks the covers and presses Start first.
+    if (!coverRef.current.on) setRunning(true);
   });
 
   const retry = (id: string) => {
@@ -248,6 +263,8 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
   };
 
   return {
+    cover,
+    setCover,
     sorter,
     scanner,
     items,
