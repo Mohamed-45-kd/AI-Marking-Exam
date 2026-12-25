@@ -55,6 +55,15 @@ export interface CallTiming {
   hedgeAfterMs?: number;
   /** Longest one model may take on this call. */
   timeoutMs?: number;
+  /** Gives up on the call, including any retry or rate-limit wait, when this signal aborts. */
+  signal?: AbortSignal;
+}
+
+/** Thrown when a call was given up because its caller's time limit ran out. */
+export class OutOfTimeError extends Error {
+  constructor() {
+    super('Google’s AI is busy, or its free limit is used up, so this took too long. Please try again in a few minutes.');
+  }
 }
 
 /** Reading a photo takes longer than a text-only step, so give it longer before asking a second model. */
@@ -124,10 +133,12 @@ export function createModelFallback({
       let lastError: any = null;
       const controllers: AbortController[] = [];
       const hedgeMs = hedgeAfterMs(params);
+      const outOfTime = () => finish({ ok: false, fatal: true, error: new OutOfTimeError() });
 
       const finish = (result: RoundResult) => {
         if (settled) return;
         settled = true;
+        params?.timing?.signal?.removeEventListener('abort', outOfTime);
         controllers.forEach((c) => c.abort()); // cancel any model still working on this request
         resolve(result);
       };
@@ -191,6 +202,7 @@ export function createModelFallback({
         return true;
       };
 
+      params?.timing?.signal?.addEventListener('abort', outOfTime);
       if (!launch()) finish({ ok: false, fatal: false, error: lastError });
     });
   }
@@ -198,8 +210,13 @@ export function createModelFallback({
   return async function generateContentWithFallback(params: any) {
     let lastError: any = null;
     let retriedFailure = false;
+    const signal: AbortSignal | undefined = params?.timing?.signal;
+    // Waits, but not past the caller's time limit.
+    const pause = (ms: number) =>
+      signal ? Promise.race([sleep(ms), new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))]) : sleep(ms);
 
     for (let round = 0; round < MAX_ROUNDS; round++) {
+      if (signal?.aborted) throw new OutOfTimeError();
       const roundStart = now();
       // Rate-limited models are skipped until their limit clears. Of the rest, models not cooling down
       // keep their preference order and come first; cooling-down ones are a last resort.
@@ -220,7 +237,7 @@ export function createModelFallback({
       const limits = models.map((m) => rateLimitedUntil.get(m) ?? 0).filter((t) => t > now());
       if (!retriedFailure && limits.length < models.length) {
         retriedFailure = true;
-        await sleep(RETRY_AFTER_FAILURE_MS);
+        await pause(RETRY_AFTER_FAILURE_MS);
         continue;
       }
       // If some models are only rate-limited for a short while, wait for the first to clear and go again.
@@ -228,8 +245,9 @@ export function createModelFallback({
       const waitMs = Math.min(...limits) - now();
       if (waitMs > MAX_RATE_LIMIT_WAIT_MS) break;
       log(`[Saxe Gemini] Waiting ${Math.round(waitMs / 1000)}s for a rate limit to clear.`);
-      await sleep(waitMs);
+      await pause(waitMs);
     }
+    if (signal?.aborted) throw new OutOfTimeError();
 
     if (rateLimitRetryMs(lastError) !== null) {
       throw new Error(

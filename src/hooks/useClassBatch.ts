@@ -84,7 +84,7 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), BATCH_PAPER_TIMEOUT_MS);
     try {
-      const result = await markSheet(item.pages, item.exam, controller.signal);
+      const result = await markSheet(item.pages, item.exam, controller.signal, true);
       const rawName = (item.confirmedName || result.detectedStudentName || '').trim();
       const detectedName = PLACEHOLDER_NAME.test(rawName) ? '' : rawName;
       const studentName = detectedName || fileBaseName(item.fileName) || 'Student';

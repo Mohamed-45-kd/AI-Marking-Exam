@@ -11,6 +11,9 @@
  *    agent left undecided is handled by a fixed rule, and an answer with scribbled or
  *    crossed-out working is always flagged for the teacher to check against the photo.
  *
+ * 4. Time limit: when Gemini is slow, the review stops and every answer it had not decided is
+ *    flagged for the teacher with its first-pass mark, so a slow model never loses the paper.
+ *
  * Nothing here is final: the teacher reviews and approves every mark in the app.
  */
 import { Type } from '@google/genai';
@@ -93,6 +96,12 @@ export interface RunMarkingAgentOptions {
   maxTurns?: number;
   /** Most tool calls in the review loop. */
   maxToolCalls?: number;
+  /** Longest the first pass may take. Omit to wait for rate limits, as a class batch does. */
+  firstPassLimitMs?: number;
+  /** Longest the whole review may take. */
+  reviewLimitMs?: number;
+  /** Longest one re-read or check may take. */
+  oneCheckLimitMs?: number;
   log?: (message: string) => void;
 }
 
@@ -101,9 +110,13 @@ const BLANK_ANSWER = '[No response provided / Blank]';
 // are re-read and checked in the review, and the teacher approves every mark.
 const FAST_THINKING = { thinkingLevel: 'LOW' };
 // When to ask a second model if the first is slow, and the longest one model may take (see modelFallback.ts).
-const WHOLE_SHEET_TIMING = { hedgeAfterMs: 25_000, timeoutMs: 50_000 };
-const ONE_ANSWER_TIMING = { hedgeAfterMs: 12_000, timeoutMs: 30_000 };
-const TEXT_STEP_TIMING = { hedgeAfterMs: 10_000, timeoutMs: 25_000 };
+const WHOLE_SHEET_TIMING = { hedgeAfterMs: 12_000, timeoutMs: 50_000 };
+const ONE_ANSWER_TIMING = { hedgeAfterMs: 8_000, timeoutMs: 30_000 };
+const TEXT_STEP_TIMING = { hedgeAfterMs: 6_000, timeoutMs: 25_000 };
+// Marking has to beat marking by hand, so the review stops here and leaves the rest to the teacher.
+const REVIEW_LIMIT_MS = 30_000;
+// One stuck re-read or check must not use up the whole review: the agent decides without it.
+const ONE_CHECK_LIMIT_MS = 12_000;
 const ILLEGIBLE = '[Illegible / Unreadable]';
 
 // ---------------------------------------------------------------------------
@@ -173,6 +186,7 @@ const FIRST_PASS_SCHEMA = {
           marksAwarded: { type: Type.NUMBER },
           maxMarks: { type: Type.NUMBER },
           confidence: { type: Type.STRING, description: '"high", "medium", or "low"' },
+          hasCrossedOutWorking: { type: Type.BOOLEAN, description: 'True if any part of this answer is crossed out, scribbled over or blacked out, even if the final answer is clear' },
           flagReason: { type: Type.STRING },
           feedback: { type: Type.STRING },
           answerPhoto: { type: Type.INTEGER, description: 'Number of the photo the answer is written on, from 1' },
@@ -182,7 +196,7 @@ const FIRST_PASS_SCHEMA = {
             description: "Box around the student's written answer on that photo: [ymin, xmin, ymax, xmax], each from 0 to 1000",
           },
         },
-        required: ['questionNumber', 'transcribedAnswer', 'marksAwarded', 'maxMarks', 'confidence', 'feedback'],
+        required: ['questionNumber', 'transcribedAnswer', 'marksAwarded', 'maxMarks', 'confidence', 'hasCrossedOutWorking', 'feedback'],
       },
     },
   },
@@ -430,7 +444,7 @@ export function attentionReason(q: AgentQuestion): string | null {
 // ---------------------------------------------------------------------------
 
 export async function runMarkingAgent(options: RunMarkingAgentOptions): Promise<AgentResult> {
-  const { generate, pages, scheme, maxTurns = 6, maxToolCalls = 16 } = options;
+  const { generate, pages, scheme, maxTurns = 6, maxToolCalls = 16, firstPassLimitMs, reviewLimitMs = REVIEW_LIMIT_MS, oneCheckLimitMs = ONE_CHECK_LIMIT_MS } = options;
   if (pages.length === 0) throw new Error('At least one page photo is required.');
   const log = options.log || (() => {});
   const imageParts = pageParts(pages);
@@ -471,19 +485,22 @@ ${
       responseSchema: severalPages ? multiPageSchema() : FIRST_PASS_SCHEMA,
       thinkingConfig: FAST_THINKING,
     },
-    timing: WHOLE_SHEET_TIMING,
+    timing: { ...WHOLE_SHEET_TIMING, ...(firstPassLimitMs ? { signal: AbortSignal.timeout(firstPassLimitMs) } : {}) },
   });
   const firstPass = parseJsonResponse(firstResponse?.text);
   const drafted: any[] = Array.isArray(firstPass.markedQuestions) ? firstPass.markedQuestions : [];
 
   const questions = new Map<number, AgentQuestion>();
   const schemeByNumber = new Map<number, SchemeQuestion>();
+  // Answers where the first pass saw crossed-out or scribbled working, even if it left it out of the transcription.
+  const crossedOut = new Set<number>();
   for (const sq of scheme.questions) {
     const number = Number(sq.number);
     const max = Number(sq.maxMarks) || 0;
     schemeByNumber.set(number, sq);
     const mq = drafted.find((d) => Number(d.questionNumber) === number);
     const marks = mq ? clampMarks(mq.marksAwarded, max) : 0;
+    if (mq?.hasCrossedOutWorking === true) crossedOut.add(number);
     questions.set(number, {
       questionId: sq.id || `q_${number}`,
       questionNumber: number,
@@ -505,7 +522,7 @@ ${
   }
 
   const needsAttention = [...questions.values()]
-    .map((q) => ({ q, reason: attentionReason(q) }))
+    .map((q) => ({ q, reason: attentionReason(q) ?? (crossedOut.has(q.questionNumber) ? 'scribbled or crossed-out working' : null) }))
     .filter((x): x is { q: AgentQuestion; reason: string } => x.reason !== null);
 
   const draftTotal = [...questions.values()].reduce((s, q) => s + q.marksAwarded, 0);
@@ -524,9 +541,12 @@ ${
   const rereads = new Map<number, string>();
   const decided = new Set<number>();
   let summary = '';
+  let reviewCutShort = false;
 
   // ---- 2. Review loop ------------------------------------------------------
   if (needsAttention.length > 0) {
+    const signal = AbortSignal.timeout(reviewLimitMs);
+    const checkSignal = () => AbortSignal.any([signal, AbortSignal.timeout(oneCheckLimitMs)]);
     const draftForModel = [...questions.values()].map((q) => ({
       questionNumber: q.questionNumber,
       maxMarks: q.maxMarks,
@@ -569,7 +589,7 @@ Review the draft now using your tools.`,
             ],
           },
           config: { systemInstruction: REREAD_PROMPT, temperature: 0, responseMimeType: 'application/json', responseSchema: REREAD_SCHEMA, thinkingConfig: FAST_THINKING },
-          timing: ONE_ANSWER_TIMING,
+          timing: { ...ONE_ANSWER_TIMING, signal: checkSignal() },
         });
         const out = parseJsonResponse(res?.text);
         const level = normalizeConfidence(out.legibility);
@@ -592,7 +612,7 @@ Review the draft now using your tools.`,
         const res = await generate({
           contents: `${describeScheme(sq)}\n\nStudent's answer:\n${answer}`,
           config: { systemInstruction: CHECK_PROMPT, temperature: 0, responseMimeType: 'application/json', responseSchema: CHECK_SCHEMA, thinkingConfig: FAST_THINKING },
-          timing: TEXT_STEP_TIMING,
+          timing: { ...TEXT_STEP_TIMING, signal: checkSignal() },
         });
         const out = parseJsonResponse(res?.text);
         const suggested = clampMarks(out.suggestedMarks, q.maxMarks);
@@ -674,11 +694,20 @@ Review the draft now using your tools.`,
     let toolCalls = 0;
     let finished = false;
     for (let turn = 0; turn < maxTurns && !finished; turn++) {
-      const res = await generate({
-        contents,
-        config: { systemInstruction: REVIEW_PROMPT, temperature: 0.1, tools: [{ functionDeclarations: TOOL_DECLARATIONS }], thinkingConfig: FAST_THINKING },
-        timing: TEXT_STEP_TIMING,
-      });
+      let res: any;
+      try {
+        if (signal.aborted) throw new Error('the time limit was reached');
+        res = await generate({
+          contents,
+          config: { systemInstruction: REVIEW_PROMPT, temperature: 0.1, tools: [{ functionDeclarations: TOOL_DECLARATIONS }], thinkingConfig: FAST_THINKING },
+          timing: { ...TEXT_STEP_TIMING, signal },
+        });
+      } catch (err: any) {
+        // The draft marks are still good: keep them and give the undecided answers to the teacher.
+        log(`Review stopped early: ${err?.message || err}`);
+        reviewCutShort = true;
+        break;
+      }
       const calls: any[] = res?.functionCalls || [];
       const modelContent = res?.candidates?.[0]?.content;
 
@@ -701,7 +730,8 @@ Review the draft now using your tools.`,
         try {
           return await tool(call.args || {});
         } catch (err: any) {
-          return { error: `Tool failed: ${err?.message || err}` };
+          log(`${call.name} Q${call.args?.questionNumber} failed: ${err?.message || err}`);
+          return { error: 'This check could not be finished in time. Do not try it again: confirm the draft mark if you are sure of it, or flag the answer for the teacher.' };
         }
       };
       const reads = workCalls.filter((c) => c.name === 'reread_answer' || c.name === 'check_working');
@@ -734,6 +764,14 @@ Review the draft now using your tools.`,
   // ---- 3. Guardrails for anything left undecided -----------------------------
   for (const { q, reason } of needsAttention) {
     if (decided.has(q.questionNumber)) continue;
+    if (reviewCutShort) {
+      q.agentAction = 'flagged';
+      q.confidence = 'low';
+      q.flagReason = `Google’s AI was slow, so Saxe did not finish double-checking this answer (${reason}). The mark is from the first read: please check it.`;
+      q.agentNote = q.flagReason;
+      addStep('guardrail', `The review was stopped before this answer was decided, so it was flagged for the teacher.`, q.questionNumber);
+      continue;
+    }
     if (q.confidence === 'low' || legibility.get(q.questionNumber) === 'low') {
       q.agentAction = 'flagged';
       q.confidence = 'low';
@@ -752,7 +790,7 @@ Review the draft now using your tools.`,
   // only partly see is never approved on its own. The proposed mark is kept as a suggestion.
   for (const q of questions.values()) {
     if (q.agentAction === 'flagged') continue;
-    if (!hasObscuredWorking(q.transcribedAnswer) && !hasObscuredWorking(rereads.get(q.questionNumber) || '')) continue;
+    if (!crossedOut.has(q.questionNumber) && !hasObscuredWorking(q.transcribedAnswer) && !hasObscuredWorking(rereads.get(q.questionNumber) || '')) continue;
     q.agentAction = 'flagged';
     q.confidence = 'low';
     q.flagReason = `Part of the working is scribbled or crossed out. The agent suggests ${q.marksAwarded} / ${q.maxMarks}; please check the photo.`;

@@ -263,7 +263,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
       clearTimeout(timer3);
       clearTimeout(timeoutId);
       if (err.name === 'AbortError') {
-        setErrorMessage('Evaluation request timed out. Please try again or select a clearer image.');
+        setErrorMessage('Marking took too long. Your photos are still here: check your connection and try again.');
       } else if (err?.message && err.message.includes('Failed to fetch')) {
         setErrorMessage('Connection issue reached during upload. The image has been auto-optimized; please click Start AI Grading to retry.');
       } else {
@@ -800,7 +800,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
             </div>
 
             <p className="text-[11px] text-slate-400">
-              The agent re-checks uncertain answers. This usually takes about a minute, longer when Gemini is busy.
+              The agent re-checks uncertain answers. Most papers take under a minute. If Google’s AI is slow, Saxe stops waiting and flags what it could not check.
             </p>
           </div>
         </div>

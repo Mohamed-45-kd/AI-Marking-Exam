@@ -119,6 +119,8 @@ app.post('/api/plan-game', async (req: Request, res: Response) => {
 
 // Most photos accepted for one student's paper.
 const MAX_PAGES_PER_PAPER = 12;
+// A teacher is waiting for a single paper, so give up on a busy AI instead of waiting for minutes.
+const SINGLE_PAPER_FIRST_PASS_MS = 75_000;
 
 // Reads who wrote each photographed page and which questions are on it, so the app can sort
 // a pile of photos into one paper per student. It does not mark anything.
@@ -152,6 +154,8 @@ app.post('/api/mark-sheet', async (req: Request, res: Response) => {
       generate: generateContentWithFallback,
       pages,
       scheme: markingScheme,
+      // A class batch runs in the background and waits for Gemini's per-minute limit to clear.
+      firstPassLimitMs: req.body.batch === true ? undefined : SINGLE_PAPER_FIRST_PASS_MS,
       log: (message) => console.log(`[Saxe Agent] ${message}`),
     });
 
