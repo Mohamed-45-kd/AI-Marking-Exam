@@ -66,10 +66,11 @@ export interface MarkSheetResult {
   pageWarnings?: string[];
 }
 
-/** Send one paper (one photo per page, in order) to the marking agent. Throws with a readable message on failure. */
-export async function markSheet(pageDataUrls: string[], exam: Exam, signal?: AbortSignal): Promise<MarkSheetResult> {
+/** Send one paper (one photo per page, in order) to the marking agent. A paper in a class batch may wait
+ * for Gemini's rate limit; a single paper gives up sooner. Throws with a readable message on failure. */
+export async function markSheet(pageDataUrls: string[], exam: Exam, signal?: AbortSignal, batch = false): Promise<MarkSheetResult> {
   const pages = await Promise.all(pageDataUrls.map((url) => downscaleImageForUpload(url)));
-  return postJson('/api/mark-sheet', { pages, markingScheme: exam }, 'Marking failed', signal);
+  return postJson('/api/mark-sheet', { pages, markingScheme: exam, batch }, 'Marking failed', signal);
 }
 
 /** POST JSON and return the reply, or throw the server's own error message. */
