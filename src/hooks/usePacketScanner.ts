@@ -71,7 +71,7 @@ export function usePacketScanner(onPacket: (packet: Packet) => void) {
     return skipped;
   }, []);
 
-  /** Remove the last photo, to retake it. Only pages not yet sent to marking can be taken back. */
+  /** Remove the last photo, to retake it. Only pages of the student being photographed can be taken back. */
   const undoLast = () => {
     const packet = live.current.current;
     if (!packet) return;

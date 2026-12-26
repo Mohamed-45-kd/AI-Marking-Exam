@@ -40,7 +40,7 @@ I teach in Somaliland myself, so this project comes from a problem I face every 
 - **Beat the Mistake:** a team game for the projector, inside the lesson loop. A sample game on the Today screen can be played without marking anything. The AI writes new solutions with the class's mistake hidden in them, a second AI pass solves each one without seeing the answer and drops any it disagrees with, the teacher checks each round first, and teams find, fix and explain it. No student devices, names or papers are used, and points never count as marks.
 - **Lesson loop:** Mark → Find the mistake → Teach → Check again → See the change. It uses only approved marks, and code checks each group of students against those marks. This step sends the AI answers and comments with the student's name removed (S1, S2...). The teacher checks the quiz answers before using them. The before and after compare different questions, so they are a sign of progress, not proof.
 - **Photo-to-marks:** handwriting transcription and marking in one step.
-- **Mark a whole class at once:** in Mark, choose **Whole class**, add every student's photo together, and press Start. The agent marks two papers at a time and reads each student's name from the sheet. Finished papers go straight into Check marks, so the teacher can start reviewing while the rest are marked. Failed papers can be retried, and the page must stay open until the batch is done.
+- **Mark a whole class at once:** in Mark, choose **Whole class**, add every student's photo together, and press Start. The agent marks two papers at a time and reads each student's name from the sheet. Finished papers go straight into Check marks, so the teacher can do other work. When the class is done, Saxe can send the teacher one WhatsApp message with the flagged students and question numbers. Failed papers can be retried. The page must stay open and the computer on until the batch is done.
 - **Partial credit:** correct working is rewarded even when the final answer is wrong.
 - **Feedback for every lost mark:** short, student-friendly explanations.
 - **Confidence flags:** each answer is rated high / medium / low confidence; illegible handwriting is flagged for the teacher, never guessed.
@@ -98,7 +98,7 @@ AI is the core of the product: a multimodal model reads handwriting and reasons 
 - **Correct totals:** arithmetic is done in code, not by the AI.
 - **API key stays on the server:** the Gemini key is read from an environment variable on the backend and is never sent to the browser or committed to the repo.
 - **Names can be hidden from the AI:** switch on **Hide student names from the AI** in Mark and set how much of the top of the page to cover. The cover is painted into the copy that is uploaded, so the name in that area never leaves the device; the teacher still sees it and types it in. If a photo cannot be covered, nothing is sent. The voice reader and the n8n follow-up do not get the name of a covered paper either. It is off by default, and a name written lower down the page is not covered, so check the photos before marking. On a covered paper, every empty answer is flagged, because it may be under the cover. The handwriting itself is still sent.
-- **Minimal data:** results are stored only in the teacher's own browser, and Saxe's server keeps no student data. If the optional n8n follow-up is switched on, approved results (name, ID, marks, topics and feedback, never the photo) also go to your n8n, Google Sheets, Gmail and Gemini accounts.
+- **Minimal data:** results are stored only in the teacher's own browser, and Saxe's server keeps no student data. If the optional n8n follow-up is switched on, approved results (name, ID, marks, topics and feedback, never the photo) also go to your n8n, Google Sheets, Gmail and Gemini accounts. If the WhatsApp message is set up, the names of flagged students and their question numbers go to Meta (WhatsApp).
 
 ## Known limitations
 
@@ -131,6 +131,15 @@ Never commit your real `.env` file. It is already in `.gitignore`.
 - Start command: `npm start`
 - Environment variables: `NODE_ENV=production`, `GEMINI_API_KEY=<your key>`
 - Optional, for the n8n follow-up: `N8N_WEBHOOK_URL` and `N8N_WEBHOOK_SECRET` ([setup guide](n8n/README.md))
+- Optional, for the WhatsApp message: `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` and `TEACHER_WHATSAPP`
+
+**WhatsApp message to the teacher (optional)**
+
+1. Follow Meta's [Cloud API guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started) to get a sending number, its phone number ID and a system user token. If you use Meta's test number, add your own number as a recipient.
+2. In WhatsApp Manager, create a **Utility** template named `saxe_class_marked`, language **English** (`en`), with this body: `Saxe finished marking {{1}}. To check: {{2}}. Open Saxe to approve the marks.`
+3. When Meta approves the template, set the three variables on the server. `TEACHER_WHATSAPP` is your number with its country code, digits only.
+
+One number receives the messages for the whole server, because Saxe has no logins yet.
 
 The app needs a running Node server (the AI calls are made server-side), so it is hosted on Render rather than a static host.
 

@@ -11,6 +11,7 @@ import { ReteachInputError, findGaps, planReteach } from './server/reteachAgent'
 import { planGame } from './server/mistakeGame';
 import { MAX_PHOTOS_PER_READ, readPages } from './server/pageReader';
 import { CANDIDATE_MODELS, createModelFallback, withThinkingFallback } from './server/modelFallback';
+import { TeacherAlertError, createTeacherAlert } from './server/teacherAlert';
 import { ApprovedPaperError, buildApprovedPaper, createApprovedPaperSender } from './server/approvedPaper';
 
 dotenv.config();
@@ -37,6 +38,9 @@ const ai = new GoogleGenAI({
 const generateContentWithFallback = createModelFallback({
   callModel: withThinkingFallback((params, model) => ai.models.generateContent({ ...params, model })),
 });
+
+// WhatsApp message to the teacher when a class is marked. Null when it is not set up.
+const sendTeacherAlert = createTeacherAlert(process.env);
 
 // Passes approved papers to n8n. Null when the two N8N_ variables are not set.
 const sendApprovedPaper = createApprovedPaperSender({
@@ -184,6 +188,18 @@ app.post('/api/mark-sheet', async (req: Request, res: Response) => {
     res.status(500).json({
       error: error?.message || 'An error occurred during AI exam marking. Please try again.',
     });
+  }
+});
+
+// A class is marked: tell the teacher on WhatsApp which papers to check
+app.post('/api/class-marked', async (req: Request, res: Response) => {
+  if (!sendTeacherAlert) return res.json({ status: 'not_configured' });
+  try {
+    await sendTeacherAlert(req.body);
+    res.json({ status: 'sent' });
+  } catch (error) {
+    if (!(error instanceof TeacherAlertError)) console.error('Error in /api/class-marked:', error);
+    res.status(502).json({ error: error instanceof TeacherAlertError ? error.message : 'The WhatsApp message could not be sent.' });
   }
 });
 
