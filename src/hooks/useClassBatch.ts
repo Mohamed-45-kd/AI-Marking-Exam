@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Exam, StudentSubmission } from '../types/exam';
-import { hasLowConfidence, markSheet, readImageFile } from '../utils/markSheet';
+import { hasLowConfidence, markSheet, postJson, readImageFile } from '../utils/markSheet';
 import { NameCover, loadCover, saveCover } from '../utils/nameCover';
 import { PageSorter, usePageSorter } from './usePageSorter';
 import { PacketScanner, usePacketScanner } from './usePacketScanner';
@@ -22,7 +22,7 @@ export const BATCH_CONCURRENCY = 2;
 export const BATCH_PAPER_TIMEOUT_MS = 15 * 60_000;
 
 // Names the model sometimes returns when no name is written on the sheet.
-const PLACEHOLDER_NAME = /^(student|unknown|n\/?a|none|no name|name)?$/i;
+export const PLACEHOLDER_NAME = /^(student|unknown|n\/?a|none|no name|name)?$/i;
 
 export type BatchItemStatus = 'waiting' | 'marking' | 'done' | 'failed';
 
@@ -45,6 +45,8 @@ export interface BatchItem {
   totalScore?: number;
   maxScore?: number;
   flagged?: boolean;
+  /** What the teacher must check, such as "Q2, Q5". */
+  check?: string;
 }
 
 export interface ClassBatch {
@@ -58,6 +60,8 @@ export interface ClassBatch {
   items: BatchItem[];
   running: boolean;
   preparing: boolean;
+  /** What happened to the WhatsApp message about the last batch. */
+  alert: string | null;
   counts: { total: number; waiting: number; marking: number; done: number; failed: number; flagged: number };
   addFiles: (files: File[], exam: Exam) => Promise<string[]>;
   start: () => void;
@@ -74,6 +78,8 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
   const [items, setItems] = useState<BatchItem[]>([]);
   const [running, setRunning] = useState(false);
   const [preparing, setPreparing] = useState(false);
+  const [alert, setAlert] = useState<string | null>(null);
+  const reported = useRef(new Set<string>());
   const [cover, setCoverState] = useState<NameCover>(loadCover);
   // The live setting, so a paper that starts marking later is covered as the teacher last chose.
   const coverRef = useRef(cover);
@@ -140,6 +146,11 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
         totalScore: result.totalScore,
         maxScore: result.maxScore,
         flagged,
+        check: [
+          ...result.markedQuestions.filter((q) => q.confidence === 'low').map((q) => `Q${q.questionNumber}`),
+          ...(pageWarnings.length ? ['check pages'] : []),
+          ...(detectedName || nameCover.on ? [] : ['type the name']),
+        ].join(', '),
         error: undefined,
       });
     } catch (err: any) {
@@ -163,12 +174,30 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
     const waiting = items.filter((it) => it.status === 'waiting' && !launched.current.has(it.id));
     if (marking === 0 && waiting.length === 0) {
       setRunning(false); // everything is finished
+      // One message for the whole batch, so the teacher does not have to watch the screen.
+      const finished = items.filter((it) => (it.status === 'done' || it.status === 'failed') && !reported.current.has(it.id));
+      if (finished.length === 0) return;
+      finished.forEach((it) => reported.current.add(it.id));
+      const papers = finished
+        .filter((it) => it.check || it.status === 'failed')
+        .map((it) => ({ name: it.studentName || it.fileName, check: it.status === 'failed' ? 'not marked' : it.check }));
+      setAlert(null);
+      postJson<{ status: string }>(
+        '/api/class-marked',
+        { examTitle: [...new Set(finished.map((it) => it.exam.title))].join(', '), total: finished.length, papers },
+        'The WhatsApp message was not sent',
+      )
+        .then((r) => setAlert(r.status === 'sent' ? 'WhatsApp message sent to you.' : null))
+        .catch((err) => setAlert(`${err.message} The papers to check are in Check marks.`));
       return;
     }
     const toStart = waiting.slice(0, Math.max(0, BATCH_CONCURRENCY - marking));
     if (toStart.length === 0) return;
     const now = Date.now();
-    toStart.forEach((it) => launched.current.add(it.id));
+    toStart.forEach((it) => {
+      launched.current.add(it.id);
+      reported.current.delete(it.id); // a retried paper is reported again
+    });
     setItems((prev) =>
       prev.map((it) => (toStart.some((s) => s.id === it.id) ? { ...it, status: 'marking', startedAt: now, error: undefined } : it)),
     );
@@ -186,6 +215,26 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [busy]);
+
+  // A computer that goes to sleep stops marking.
+  useEffect(() => {
+    if (!running || !navigator.wakeLock) return;
+    let lock: WakeLockSentinel | undefined;
+    let ended = false;
+    const keepAwake = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const next = await navigator.wakeLock.request('screen').catch(() => undefined);
+      if (ended) void next?.release();
+      else lock = next;
+    };
+    void keepAwake();
+    document.addEventListener('visibilitychange', keepAwake); // the browser drops the lock when the tab is hidden
+    return () => {
+      ended = true;
+      document.removeEventListener('visibilitychange', keepAwake);
+      void lock?.release();
+    };
+  }, [running]);
 
   const addFiles = useCallback(async (files: File[], exam: Exam) => {
     const images = files.filter((f) => f.type.startsWith('image/'));
@@ -231,7 +280,7 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
     ]),
   );
 
-  const scanner = usePacketScanner((packet) => {
+  const scanner = usePacketScanner((packet) =>
     setItems((prev) => [
       ...prev,
       {
@@ -242,11 +291,8 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
         exam: packet.exam,
         status: 'waiting',
       },
-    ]);
-    // Mark in the background while the teacher photographs the next student. With names covered,
-    // the teacher checks the covers and presses Start first.
-    if (!coverRef.current.on) setRunning(true);
-  });
+    ]),
+  );
 
   const retry = (id: string) => {
     update(id, { status: 'waiting', error: undefined });
@@ -270,6 +316,7 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
     items,
     running,
     preparing,
+    alert,
     counts,
     addFiles,
     start: () => setRunning(true),

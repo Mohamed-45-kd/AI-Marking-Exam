@@ -162,7 +162,7 @@ export const ClassBatchPanel: React.FC<ClassBatchPanelProps> = ({ batch, exam, o
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 {running || counts.marking > 0
-                  ? `Marking ${BATCH_CONCURRENCY} papers at a time.${etaMs > 0 ? ` About ${formatDuration(etaMs)} left.` : ''} You can review finished papers while the rest are marked; keep this page open.`
+                  ? `Marking ${BATCH_CONCURRENCY} papers at a time.${etaMs > 0 ? ` About ${formatDuration(etaMs)} left.` : ''} You can leave the screen, but keep this page open and the computer on.`
                   : counts.waiting > 0
                     ? `${counts.waiting} paper(s) waiting. Press Start to mark them.`
                     : 'All papers are marked. Every mark is a draft until you approve it in Check marks.'}
@@ -210,6 +210,8 @@ export const ClassBatchPanel: React.FC<ClassBatchPanelProps> = ({ batch, exam, o
               )}
             </div>
           </div>
+
+          {batch.alert && <p role="status" className="text-xs text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">{batch.alert}</p>}
 
           <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
             <div className="h-full bg-emerald-500 transition-all duration-500" style={{ width: `${progressPct}%` }} />

@@ -71,8 +71,8 @@ export const PacketScannerPanel: React.FC<{ scanner: PacketScanner; exam: Exam; 
             Student {studentNumber} · Page {Math.min(taken + 1, pagesPerExam)} of {pagesPerExam}
           </div>
           <div className="text-xs text-emerald-800 mt-0.5">
-            {sent > 0 ? `${sent} ${sent === 1 ? 'paper' : 'papers'} ${cover.on ? 'added' : 'sent to marking'}. ` : ''}
-            {cover.on ? 'Names stay hidden. Check the covers below, then press Start.' : 'Saxe reads the name from the paper.'}
+            {sent > 0 ? `${sent} ${sent === 1 ? 'paper' : 'papers'} added. ` : ''}
+            {cover.on ? 'Names stay hidden. Check the covers below, then press Start.' : 'Scan every student, then press Start below.'}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -123,7 +123,7 @@ export const PacketScannerPanel: React.FC<{ scanner: PacketScanner; exam: Exam; 
               onClick={scanner.finishStudent}
               className="px-3 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg cursor-pointer"
             >
-              {cover.on ? 'Add' : 'Mark'} with {taken} {taken === 1 ? 'page' : 'pages'}
+              Add with {taken} {taken === 1 ? 'page' : 'pages'}
             </button>
           </div>
         </div>

@@ -1,16 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { 
-  Camera, Upload, Sparkles, AlertCircle, RefreshCw, CheckCircle2, 
-  UserCheck, ArrowRight, FileDown, Check, User, Hash, Calendar, Phone, 
-  FileText, ShieldCheck, Users, Plus, ChevronLeft, ChevronRight, X
-} from 'lucide-react';
-import { Exam, StudentSubmission, StudentDetails } from '../types/exam';
+import { Camera, Upload, Sparkles, AlertCircle, RefreshCw, CheckCircle2, UserCheck, Users, Plus, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { Exam, StudentSubmission } from '../types/exam';
 import { translations as t } from '../translations/i18n';
 import { SAMPLE_STUDENT_PRESETS } from '../data/sampleExams';
 import { generateSyntheticSheetDataUrl } from '../utils/sheetCanvasGenerator';
-import { downloadStudentPdf } from '../utils/pdfGenerator';
 import { MARKING_TIMEOUT_MS, downscaleImageForUpload, hasLowConfidence, markSheet } from '../utils/markSheet';
-import { ClassBatch } from '../hooks/useClassBatch';
+import { ClassBatch, PLACEHOLDER_NAME } from '../hooks/useClassBatch';
 import { coverPercent } from '../utils/nameCover';
 import { ClassBatchPanel } from './ClassBatchPanel';
 import { CoveredPhoto, NameCoverCard } from './NameCoverCard';
@@ -39,8 +34,7 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const currentExam = exams.find((e) => e.id === selectedExamId) || exams[0];
-  // Open on the class view while a class batch is in progress.
-  const [mode, setMode] = useState<'single' | 'class'>(() => (batch.items.length > 0 ? 'class' : 'single'));
+  const [mode, setMode] = useState<'single' | 'class'>('class');
 
   // The photos of one student's paper, page 1 first.
   const [pages, setPages] = useState<string[]>([]);
@@ -58,28 +52,6 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
   }, [isProcessing]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedPresetIndex, setSelectedPresetIndex] = useState<number | null>(null);
-  const [pdfDownloadedToast, setPdfDownloadedToast] = useState(false);
-
-  // Student Details State for intake and PDF collection
-  const [studentDetails, setStudentDetails] = useState<StudentDetails>({
-    studentName: '',
-    studentId: '',
-    gradeClass: currentExam.gradeClass || 'Grade 8',
-    examDate: new Date().toISOString().split('T')[0],
-    examinerName: 'Mohamed Weli Jama (Mohaan)',
-    guardianContact: '',
-    notes: '',
-  });
-
-  // Keep gradeClass in sync when exam changes if studentDetails hasn't been custom modified
-  React.useEffect(() => {
-    if (currentExam) {
-      setStudentDetails((prev) => ({
-        ...prev,
-        gradeClass: prev.gradeClass || currentExam.gradeClass,
-      }));
-    }
-  }, [currentExam]);
 
   // Add photos from the camera, the file picker or a drop, after the pages already added, in the order given.
   const handleImageFiles = async (list: FileList | File[]) => {
@@ -132,19 +104,6 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
     setSelectedPresetIndex(index);
     setErrorMessage(null);
 
-    // Auto-fill student details from preset
-    setStudentDetails({
-      studentName: preset.name,
-      studentId: preset.id,
-      gradeClass: currentExam.gradeClass,
-      examDate: new Date().toISOString().split('T')[0],
-      examinerName: 'Mohamed Weli Jama (Mohaan)',
-      guardianContact: '',
-      notes: preset.handwritingStyle === 'messy'
-        ? 'Messy handwriting paper - low confidence flag check'
-        : 'Regular class examination paper',
-    });
-
     if (preset.imageUrl) {
       try {
         const blob = await (await fetch(preset.imageUrl)).blob();
@@ -172,30 +131,6 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
     });
 
     setSelectedImage(dataUrl);
-  };
-
-  // Save student details & sheet image as PDF
-  const handleSaveAsPdf = () => {
-    try {
-      const activeName = studentDetails.studentName.trim() || 'Student';
-      const filename = `${activeName.replace(/\s+/g, '_')}_${currentExam.title.slice(0, 20).replace(/\s+/g, '_')}_Intake.pdf`;
-
-      downloadStudentPdf(
-        {
-          studentDetails,
-          exam: currentExam,
-          imageUris: pages,
-          isGraded: false,
-        },
-        filename
-      );
-
-      setPdfDownloadedToast(true);
-      setTimeout(() => setPdfDownloadedToast(false), 3000);
-    } catch (e: any) {
-      console.error('Error generating PDF:', e);
-      setErrorMessage('Failed to generate PDF. Please try again.');
-    }
   };
 
   // Run AI multimodal grading pipeline
@@ -228,22 +163,20 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
       // Check if any question has low confidence to flag status
       const lowConfidence = hasLowConfidence(result);
 
-      // Resolve final student name & ID (prefer manual input, fallback to AI detection)
-      const finalName = studentDetails.studentName.trim() || result.detectedStudentName || 'Student';
-      const finalId = studentDetails.studentId.trim() || result.detectedStudentId || '';
+      // The name is read from the paper. If there is none, the teacher types it in Check marks.
+      const detected = (result.detectedStudentName || '').trim();
+      const name = PLACEHOLDER_NAME.test(detected) ? '' : detected;
 
       const submission: StudentSubmission = {
         id: `sub_${Date.now()}`,
         examId: currentExam.id,
-        studentName: finalName,
-        ...(batch.cover.on ? { nameCovered: true, nameNeedsCheck: !studentDetails.studentName.trim() } : {}),
+        studentName: name || 'Student',
+        nameNeedsCheck: !name,
+        ...(batch.cover.on ? { nameCovered: true } : {}),
         ...(result.pageWarnings?.length ? { pageWarnings: result.pageWarnings } : {}),
-        studentId: finalId,
-        gradeClass: studentDetails.gradeClass || currentExam.gradeClass,
-        examDate: studentDetails.examDate,
-        examinerName: studentDetails.examinerName,
-        guardianContact: studentDetails.guardianContact,
-        notes: studentDetails.notes,
+        studentId: result.detectedStudentId || '',
+        gradeClass: currentExam.gradeClass,
+        examDate: new Date().toISOString().split('T')[0],
         imageUri: pages[0],
         ...(pages.length > 1 ? { extraPages: pages.slice(1) } : {}),
         markedQuestions: result.markedQuestions,
@@ -362,14 +295,13 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
       {mode === 'class' ? (
         <ClassBatchPanel batch={batch} exam={currentExam} onOpenSubmission={onOpenSubmission} />
       ) : (
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-        {/* Left Column: Image Picker & Preview */}
-        <div className="md:col-span-6 space-y-4">
+      <div className="max-w-2xl mx-auto">
+        <div className="space-y-4">
           <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs">
             <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
               <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                 <Camera className="w-4 h-4 text-emerald-600" />
-                <span>1. Answer Sheet Photos</span>
+                <span>Answer Sheet Photos</span>
               </span>
               {pages.length > 0 && (
                 <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 flex items-center gap-1">
@@ -579,194 +511,6 @@ export const PaperScanner: React.FC<PaperScannerProps> = ({
           )}
         </div>
 
-        {/* Right Column: Student Details Intake & PDF Save Section */}
-        <div className="md:col-span-6 space-y-4">
-          <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <div className="p-1.5 bg-emerald-100 text-emerald-800 rounded-lg">
-                  <User className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">
-                    2. Student & Examination Details
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Save the student’s details with the answer sheet as a PDF
-                  </p>
-                </div>
-              </div>
-
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
-                PDF Ready
-              </span>
-            </div>
-
-            {/* Form Fields */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              {/* Student Name */}
-              <div className="sm:col-span-2">
-                <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1">
-                  <User className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Student Full Name:</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g., Amina Watson"
-                  value={studentDetails.studentName}
-                  onChange={(e) => setStudentDetails({ ...studentDetails, studentName: e.target.value })}
-                  className="w-full text-xs font-semibold rounded-lg border-slate-300 bg-slate-50 p-2.5 text-slate-900 focus:border-emerald-500 focus:bg-white focus:ring-emerald-500"
-                />
-              </div>
-
-              {/* Student ID */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1">
-                  <Hash className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Student ID / Roll No:</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g., ST-8041"
-                  value={studentDetails.studentId}
-                  onChange={(e) => setStudentDetails({ ...studentDetails, studentId: e.target.value })}
-                  className="w-full text-xs font-mono rounded-lg border-slate-300 bg-slate-50 p-2.5 text-slate-900 focus:border-emerald-500 focus:bg-white focus:ring-emerald-500"
-                />
-              </div>
-
-              {/* Grade / Class */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1">
-                  <FileText className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Class / Section:</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g., Grade 8A"
-                  value={studentDetails.gradeClass}
-                  onChange={(e) => setStudentDetails({ ...studentDetails, gradeClass: e.target.value })}
-                  className="w-full text-xs font-medium rounded-lg border-slate-300 bg-slate-50 p-2.5 text-slate-900 focus:border-emerald-500 focus:bg-white focus:ring-emerald-500"
-                />
-              </div>
-
-              {/* Exam Date */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Exam Date:</span>
-                </label>
-                <input
-                  type="date"
-                  value={studentDetails.examDate}
-                  onChange={(e) => setStudentDetails({ ...studentDetails, examDate: e.target.value })}
-                  className="w-full text-xs font-medium rounded-lg border-slate-300 bg-slate-50 p-2.5 text-slate-900 focus:border-emerald-500 focus:bg-white focus:ring-emerald-500"
-                />
-              </div>
-
-              {/* Teacher / Examiner */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Examiner / Teacher:</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="Teacher Name"
-                  value={studentDetails.examinerName}
-                  onChange={(e) => setStudentDetails({ ...studentDetails, examinerName: e.target.value })}
-                  className="w-full text-xs font-medium rounded-lg border-slate-300 bg-slate-50 p-2.5 text-slate-900 focus:border-emerald-500 focus:bg-white focus:ring-emerald-500"
-                />
-              </div>
-
-            </div>
-
-            <details className="group border-t border-slate-100 pt-3">
-              <summary className="text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer select-none list-none flex items-center gap-1.5">
-                <span className="inline-block transition-transform group-open:rotate-90">›</span>
-                More details and PDF record (optional)
-              </summary>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs mt-3">
-              {/* Guardian Contact */}
-              <div className="sm:col-span-2">
-                <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1">
-                  <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Guardian Contact / Phone (Optional):</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g., +252 63... or parent@example.com"
-                  value={studentDetails.guardianContact || ''}
-                  onChange={(e) => setStudentDetails({ ...studentDetails, guardianContact: e.target.value })}
-                  className="w-full text-xs rounded-lg border-slate-300 bg-slate-50 p-2.5 text-slate-900 focus:border-emerald-500 focus:bg-white focus:ring-emerald-500"
-                />
-              </div>
-
-              {/* Intake Notes */}
-              <div className="sm:col-span-2">
-                <label className="block font-bold text-slate-700 mb-1">
-                  Intake Notes / Paper Condition (Optional):
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g., First sitting, clear ballpoint pen script, full attempt"
-                  value={studentDetails.notes || ''}
-                  onChange={(e) => setStudentDetails({ ...studentDetails, notes: e.target.value })}
-                  className="w-full text-xs rounded-lg border-slate-300 bg-slate-50 p-2.5 text-slate-900 focus:border-emerald-500 focus:bg-white focus:ring-emerald-500"
-                />
-              </div>
-            </div>
-
-            {/* PDF Export Action Card */}
-            <div className="pt-3 mt-3 space-y-3">
-              <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 flex items-start gap-2.5">
-                <FileDown className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-                <div className="text-xs">
-                  <span className="font-bold text-emerald-950 block">
-                    Save as PDF Record
-                  </span>
-                  <p className="text-emerald-800 text-[11px] mt-0.5">
-                    Puts the student details, exam details and answer sheet photo into one PDF file.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2">
-                <button
-                  type="button"
-                  onClick={handleSaveAsPdf}
-                  className="flex-1 py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
-                >
-                  <FileDown className="w-4 h-4 text-emerald-400" />
-                  <span>Save Intake as PDF</span>
-                </button>
-              </div>
-            </div>
-            </details>
-
-            <div className="space-y-3">
-              <div className="flex flex-col sm:flex-row gap-2">
-                {selectedImage && (
-                  <button
-                    type="button"
-                    onClick={handleStartMarking}
-                    disabled={isProcessing}
-                    className="flex-1 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
-                  >
-                    <Sparkles className="w-4 h-4 text-emerald-200" />
-                    <span>{pages.length > 1 ? `Mark this paper (${pages.length} pages)` : 'Mark this paper'}</span>
-                  </button>
-                )}
-              </div>
-
-              {pdfDownloadedToast && (
-                <div className="p-2.5 bg-emerald-100 border border-emerald-300 rounded-lg text-emerald-900 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
-                  <Check className="w-4 h-4 text-emerald-700" />
-                  <span>PDF successfully created and saved to your Downloads!</span>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
       </div>
       )}
 
