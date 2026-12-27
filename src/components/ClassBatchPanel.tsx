@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   Users, Upload, Play, Pause, RotateCcw, Trash2, Loader2, CheckCircle2,
-  AlertTriangle, XCircle, Clock, ArrowRight, Info,
+  AlertTriangle, XCircle, Clock, ArrowRight, Info, MessageCircle,
 } from 'lucide-react';
 import { Exam } from '../types/exam';
 import { PageSorterPanel } from './PageSorterPanel';
@@ -212,6 +212,18 @@ export const ClassBatchPanel: React.FC<ClassBatchPanelProps> = ({ batch, exam, o
           </div>
 
           {batch.alert && <p role="status" className="text-xs text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">{batch.alert}</p>}
+
+          {batch.whatsAppLink && (
+            <a
+              href={batch.whatsAppLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-xl"
+            >
+              <MessageCircle className="w-4 h-4" />
+              Send the list to my WhatsApp
+            </a>
+          )}
 
           <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
             <div className="h-full bg-emerald-500 transition-all duration-500" style={{ width: `${progressPct}%` }} />

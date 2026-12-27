@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Exam, StudentSubmission } from '../types/exam';
+import { whatsAppMessageLink } from '../utils/whatsAppMessage';
 import { hasLowConfidence, markSheet, postJson, readImageFile } from '../utils/markSheet';
 import { NameCover, loadCover, saveCover } from '../utils/nameCover';
 import { PageSorter, usePageSorter } from './usePageSorter';
@@ -62,6 +63,8 @@ export interface ClassBatch {
   preparing: boolean;
   /** What happened to the WhatsApp message about the last batch. */
   alert: string | null;
+  /** Opens WhatsApp with the message written, when Saxe did not send it. */
+  whatsAppLink: string | null;
   counts: { total: number; waiting: number; marking: number; done: number; failed: number; flagged: number };
   addFiles: (files: File[], exam: Exam) => Promise<string[]>;
   start: () => void;
@@ -79,6 +82,7 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
   const [running, setRunning] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
+  const [whatsAppLink, setWhatsAppLink] = useState<string | null>(null);
   const reported = useRef(new Set<string>());
   const [cover, setCoverState] = useState<NameCover>(loadCover);
   // The live setting, so a paper that starts marking later is covered as the teacher last chose.
@@ -182,13 +186,22 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
         .filter((it) => it.check || it.status === 'failed')
         .map((it) => ({ name: it.studentName || it.fileName, check: it.status === 'failed' ? 'not marked' : it.check }));
       setAlert(null);
+      setWhatsAppLink(null);
+      const examTitle = [...new Set(finished.map((it) => it.exam.title))].join(', ');
+      const link = whatsAppMessageLink(examTitle, finished.length, papers);
       postJson<{ status: string }>(
         '/api/class-marked',
-        { examTitle: [...new Set(finished.map((it) => it.exam.title))].join(', '), total: finished.length, papers },
+        { examTitle, total: finished.length, papers },
         'The WhatsApp message was not sent',
       )
-        .then((r) => setAlert(r.status === 'sent' ? 'WhatsApp message sent to you.' : null))
-        .catch((err) => setAlert(`${err.message} The papers to check are in Check marks.`));
+        .then((r) => {
+          if (r.status === 'sent') setAlert('WhatsApp message sent to you.');
+          else setWhatsAppLink(link);
+        })
+        .catch((err) => {
+          setAlert(`${err.message} The papers to check are in Check marks.`);
+          setWhatsAppLink(link);
+        });
       return;
     }
     const toStart = waiting.slice(0, Math.max(0, BATCH_CONCURRENCY - marking));
@@ -317,6 +330,7 @@ export function useClassBatch(onSubmission: (submission: StudentSubmission) => v
     running,
     preparing,
     alert,
+    whatsAppLink,
     counts,
     addFiles,
     start: () => setRunning(true),

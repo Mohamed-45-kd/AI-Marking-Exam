@@ -135,6 +135,8 @@ Never commit your real `.env` file. It is already in `.gitignore`.
 
 **WhatsApp message to the teacher (optional)**
 
+Without this setup, Saxe shows a button when a class is done. It opens the teacher's own WhatsApp with the message written, and the teacher picks the chat and presses send. The setup below makes the message automatic.
+
 1. Follow Meta's [Cloud API guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started) to get a sending number, its phone number ID and a system user token. If you use Meta's test number, add your own number as a recipient.
 2. In WhatsApp Manager, create a **Utility** template named `saxe_class_marked`, language **English** (`en`), with this body: `Saxe finished marking {{1}}. To check: {{2}}. Open Saxe to approve the marks.`
 3. When Meta approves the template, set the three variables on the server. `TEACHER_WHATSAPP` is your number with its country code, digits only.
