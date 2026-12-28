@@ -37,7 +37,9 @@ const SLOW_MODEL_COOLDOWN_MS = 2 * 60_000;
 // Wait for a rate limit to clear only when it clears soon; a daily quota can take hours.
 export const MAX_RATE_LIMIT_WAIT_MS = 90_000;
 const MAX_ROUNDS = 4;
-const RETRY_AFTER_FAILURE_MS = 2000;
+const RETRY_AFTER_FAILURE_MS = [2000];
+/** The same for a call that nobody is waiting for. */
+const PATIENT_RETRIES_MS = [2000, 15_000, 30_000, 60_000];
 // Most models working on one call at once: the first, plus one backup.
 const MAX_PARALLEL = 2;
 
@@ -55,6 +57,8 @@ export interface CallTiming {
   hedgeAfterMs?: number;
   /** Longest one model may take on this call. */
   timeoutMs?: number;
+  /** Nobody is waiting for this call, so keep trying for a couple of minutes when every model is busy. */
+  patient?: boolean;
   /** Gives up on the call, including any retry or rate-limit wait, when this signal aborts. */
   signal?: AbortSignal;
 }
@@ -209,13 +213,14 @@ export function createModelFallback({
 
   return async function generateContentWithFallback(params: any) {
     let lastError: any = null;
-    let retriedFailure = false;
+    const retries = [...(params?.timing?.patient ? PATIENT_RETRIES_MS : RETRY_AFTER_FAILURE_MS)];
+    const rounds = MAX_ROUNDS + retries.length - 1;
     const signal: AbortSignal | undefined = params?.timing?.signal;
     // Waits, but not past the caller's time limit.
     const pause = (ms: number) =>
       signal ? Promise.race([sleep(ms), new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))]) : sleep(ms);
 
-    for (let round = 0; round < MAX_ROUNDS; round++) {
+    for (let round = 0; round < rounds; round++) {
       if (signal?.aborted) throw new OutOfTimeError();
       const roundStart = now();
       // Rate-limited models are skipped until their limit clears. Of the rest, models not cooling down
@@ -233,11 +238,10 @@ export function createModelFallback({
         if (result.fatal) throw lastError;
       }
 
-      // Every model failed. A temporary failure gets one more round after a short pause.
+      // Every model failed. A temporary failure gets another round after a pause.
       const limits = models.map((m) => rateLimitedUntil.get(m) ?? 0).filter((t) => t > now());
-      if (!retriedFailure && limits.length < models.length) {
-        retriedFailure = true;
-        await pause(RETRY_AFTER_FAILURE_MS);
+      if (retries.length && limits.length < models.length) {
+        await pause(retries.shift()!);
         continue;
       }
       // If some models are only rate-limited for a short while, wait for the first to clear and go again.
@@ -254,6 +258,8 @@ export function createModelFallback({
         'Gemini rate limit reached: the API key is making more requests than its plan allows. Wait a minute and retry the failed papers, or use a key with a higher limit.',
       );
     }
+    // Google's own text for a busy model is raw JSON, which means nothing to a teacher.
+    if (isTransientError(lastError)) throw new OutOfTimeError();
     throw lastError;
   };
 }

@@ -10,6 +10,7 @@ import { ExamSchemeEditor } from './components/ExamSchemeEditor';
 import { PrintSlips } from './components/PrintSlips';
 import { ProjectOverviewModal } from './components/ProjectOverviewModal';
 import { DEFAULT_EXAMS, INITIAL_SUBMISSIONS } from './data/sampleExams';
+import { markAgreement } from './utils/agreement';
 import { Exam, StudentSubmission } from './types/exam';
 import { useClassBatch } from './hooks/useClassBatch';
 import { FollowUpState, sendFollowUp } from './utils/followUp';
@@ -346,6 +347,7 @@ export default function App() {
         {currentTab === 'insights' && currentExam && (
           <ClassInsights
             submissions={submissions}
+            agreement={markAgreement(ownSubmissions.filter((s) => s.examId === currentExam.id))}
             exam={currentExam}
             onSelectStudent={(id) => {
               setActiveSubmissionId(id);

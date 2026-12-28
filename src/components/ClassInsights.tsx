@@ -5,9 +5,12 @@ import {
 } from 'lucide-react';
 import { StudentSubmission, Exam, QuestionStat } from '../types/exam';
 import { translations as t } from '../translations/i18n';
+import { Agreement } from '../utils/agreement';
 
 interface ClassInsightsProps {
   submissions: StudentSubmission[];
+  /** How often the teacher kept Saxe's marks, without the sample class. */
+  agreement: Agreement;
   exam: Exam;
   onSelectStudent: (id: string) => void;
   onNavigateToPrint: () => void;
@@ -17,6 +20,7 @@ interface ClassInsightsProps {
 
 export const ClassInsights: React.FC<ClassInsightsProps> = ({
   submissions,
+  agreement,
   exam,
   onSelectStudent,
   onNavigateToPrint,
@@ -239,6 +243,16 @@ export const ClassInsights: React.FC<ClassInsightsProps> = ({
           </p>
         </div>
       </div>
+
+      {agreement.answers > 0 && (
+        <p className="bg-white rounded-2xl px-5 py-4 border border-slate-200 shadow-xs text-sm text-slate-700">
+          <strong className="text-slate-900">
+            You kept Saxe’s mark on {agreement.kept} of {agreement.answers} answers.
+          </strong>{' '}
+          {agreement.kept < agreement.answers &&
+            `Of the ${agreement.answers - agreement.kept} you changed, Saxe had asked you to check ${agreement.changedAndFlagged}.`}
+        </p>
+      )}
 
       {/* Actionable Re-Teaching Alerts */}
       {revisionQuestions.length > 0 && (

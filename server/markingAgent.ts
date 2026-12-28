@@ -132,7 +132,7 @@ d. Answer not in the form asked for (not in simplest form, an equals sign instea
 e. One arithmetic or sign slip with the right method: 1 mark less.
 f. Wrong formula, or a mistake in the main step being tested (such as not multiplying every term in a bracket): at most 1 mark, and only for a later step that is correct in itself.
 g. The whole method is wrong: 0. Copying numbers from the question or writing something down earns nothing.
-h. A definition or explanation earns a mark only for each point of the model answer it really states. A vague or half answer does not get full marks.
+h. A definition or explanation earns a mark only for each point of the model answer it gives. If it leaves a point out, it does not get full marks. Judge the meaning, not the wording: the student's own everyday words count when they mean the same, and spelling or grammar mistakes never lose marks unless the question tests them. A vague answer that could mean something else does not earn the point.
 i. Whole marks only, never halves, unless the guidance uses half marks. If you hesitate between two marks, give the lower one.
 "1 mark less" means less than full marks: 2 out of 3, or 3 out of 4. Take marks off once for each separate mistake, and never go below 0.`;
 
@@ -512,7 +512,7 @@ ${
       responseSchema: severalPages ? multiPageSchema() : FIRST_PASS_SCHEMA,
       thinkingConfig: FAST_THINKING,
     },
-    timing: { ...WHOLE_SHEET_TIMING, ...(firstPassLimitMs ? { signal: AbortSignal.timeout(firstPassLimitMs) } : {}) },
+    timing: { ...WHOLE_SHEET_TIMING, ...(firstPassLimitMs ? { signal: AbortSignal.timeout(firstPassLimitMs) } : { patient: true }) },
   });
   const firstPass = parseJsonResponse(firstResponse?.text);
   const drafted: any[] = Array.isArray(firstPass.markedQuestions) ? firstPass.markedQuestions : [];

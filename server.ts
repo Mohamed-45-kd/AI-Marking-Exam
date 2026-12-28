@@ -125,6 +125,8 @@ app.post('/api/plan-game', async (req: Request, res: Response) => {
 const MAX_PAGES_PER_PAPER = 12;
 // A teacher is waiting for a single paper, so give up on a busy AI instead of waiting for minutes.
 const SINGLE_PAPER_FIRST_PASS_MS = 75_000;
+// Nobody waits for a class batch, so a slow AI gets time to finish its checks instead of leaving more answers to the teacher.
+const BATCH_REVIEW_LIMITS = { reviewLimitMs: 120_000, oneCheckLimitMs: 40_000 };
 
 // Reads who wrote each photographed page and which questions are on it, so the app can sort
 // a pile of photos into one paper per student. It does not mark anything.
@@ -159,7 +161,7 @@ app.post('/api/mark-sheet', async (req: Request, res: Response) => {
       pages,
       scheme: markingScheme,
       // A class batch runs in the background and waits for Gemini's per-minute limit to clear.
-      firstPassLimitMs: req.body.batch === true ? undefined : SINGLE_PAPER_FIRST_PASS_MS,
+      ...(req.body.batch === true ? BATCH_REVIEW_LIMITS : { firstPassLimitMs: SINGLE_PAPER_FIRST_PASS_MS }),
       log: (message) => console.log(`[Saxe Agent] ${message}`),
     });
 
